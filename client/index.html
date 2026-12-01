@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="Flappy Bird controlled by your eyes: blink to flap, smile to unleash the monster.">
   <title>Blink Bird</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E🐦%3C/text%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-10 -10 22 20'%3E%3Ccircle r='8' fill='%23f7d51d' stroke='%23111' stroke-width='1.6'/%3E%3Cellipse cx='-3' cy='1.5' rx='4' ry='2.6' fill='%23f0a30a' stroke='%23111' stroke-width='1.2'/%3E%3Ccircle cx='3.2' cy='-2.6' r='2.6' fill='%23fff' stroke='%23111' stroke-width='1.2'/%3E%3Ccircle cx='3.9' cy='-2.4' r='1.1' fill='%23111'/%3E%3Cpath d='M6.5 0L11 1.5L6.5 3.5Z' fill='%23f25c19' stroke='%23111' stroke-width='1.1'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -14,7 +14,7 @@
   <div id="lobby" class="hidden">
     <div class="card">
       <button class="x" id="lobbyClose" aria-label="Close">✕</button>
-      <h2>🌐 Online race</h2>
+      <h2><span id="lobbyIcon"></span> Online race</h2>
       <p class="sub">Race a friend on another device. You both get the same pipes, and whoever survives longer wins.</p>
       <label class="name">Your name <input id="playerName" maxlength="16" autocomplete="off" spellcheck="false"></label>
       <button id="createRoom" class="big">Create a room</button>

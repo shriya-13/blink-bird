@@ -2,12 +2,14 @@
 // Pure UI: it calls back into the game for the actual networking.
 
 import { sanitizeName, normalizeCode } from "../shared/protocol.js";
+import { SVG } from "./icons.js";
 
 const NAME_KEY = "blinkBirdName";
 
 export function createLobby({ onCreate, onJoin }) {
   const $ = id => document.getElementById(id);
   const root = $("lobby");
+  $("lobbyIcon").outerHTML = SVG.globe;
 
   // player name, remembered between visits
   let name = "";
@@ -46,9 +48,9 @@ export function createLobby({ onCreate, onJoin }) {
       el.className = bad ? "bad" : "";
     },
     setVia(hasServer) {
-      $("lobbyVia").textContent = hasServer
-        ? "🛰 Matches run on the Blink Bird server"
-        : "🔗 No game server found: using peer-to-peer (PeerJS)";
+      $("lobbyVia").innerHTML = hasServer
+        ? `${SVG.satellite}<span>Matches run on the Blink Bird server</span>`
+        : `${SVG.link}<span>No game server found: using peer-to-peer (PeerJS)</span>`;
     },
     showShare(code, via) {
       lastVia = via || lastVia;
