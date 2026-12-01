@@ -18,10 +18,10 @@ export function attachRooms(wss, { onRaceResult, log = () => {} } = {}) {
 
   const send = (ws, msg) => { if (ws.readyState === 1) ws.send(JSON.stringify(msg)); };
 
-  function createRoom() {
+  function createRoom(quick = false) {
     let code;
     do code = roomCode(); while (rooms.has(code));
-    const room = { code, sockets: new Map(), created: Date.now() };
+    const room = { code, quick, sockets: new Map(), created: Date.now() };
     room.referee = createReferee({
       send: (id, msg) => { const s = room.sockets.get(id); if (s) send(s, msg); },
       onResult: (players, winner) => onRaceResult && onRaceResult(players, winner)
@@ -72,6 +72,17 @@ export function attachRooms(wss, { onRaceResult, log = () => {} } = {}) {
         const room = createRoom();
         join(ws, room, msg.name);
         send(ws, { type: "room", code: room.code });
+      } else if (msg.type === "quick") {
+        // Quick match (no code to type: made for the hands-free controls). Pair with
+        // someone already waiting in a quick-match room, otherwise open one and wait.
+        leave(ws);
+        const waiting = [...rooms.values()].find(r => r.quick && r.sockets.size === 1 && !r.referee.racing);
+        if (waiting) join(ws, waiting, msg.name);
+        else {
+          const room = createRoom(true);
+          join(ws, room, msg.name);
+          send(ws, { type: "room", code: room.code, quick: true });
+        }
       } else if (msg.type === "join") {
         const room = rooms.get(normalizeCode(msg.code));
         if (!room) return send(ws, { type: "error", message: "No room with that code: check it, or ask your rival to create one" });

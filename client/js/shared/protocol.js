@@ -5,6 +5,7 @@
 export const C2S = {
   CREATE: "create",   // { name }            -> server replies ROOM
   JOIN: "join",       // { code, name }      -> both players get JOINED, or ERROR
+  QUICK: "quick",     // { name }            -> paired with someone waiting (JOINED), or a new room to wait in (ROOM)
   READY: "ready",     // blink on the start / game-over screen
   STATE: "st",        // { y, vy, score, dist, monster, alive }  ~15x per second
   DEAD: "dead",       // { score }
@@ -40,10 +41,25 @@ export function mulberry32(seed) {
 }
 
 /** 4-letter room code without easily-confused letters (no I, L, O). */
+/**
+ * Room codes are 4 hand signs, so they can be "typed" with no keyboard: each letter
+ * is one sign (F fist, O one finger, V peace, W three fingers, P open palm, T thumbs up).
+ * 6^4 = 1296 codes; a keyboard user can still type the letters.
+ */
+export const SIGNS = {
+  F: { id: "fist", name: "Fist" },
+  O: { id: "point", name: "One finger" },
+  V: { id: "peace", name: "Peace" },
+  W: { id: "three", name: "Three fingers" },
+  P: { id: "palm", name: "Open palm" },
+  T: { id: "thumbsUp", name: "Thumbs up" }
+};
+export const SIGN_LETTERS = Object.keys(SIGNS).join("");
+export const letterForSign = id => Object.keys(SIGNS).find(k => SIGNS[k].id === id) || "";
+
 export function roomCode(random = Math.random) {
-  const letters = "ABCDEFGHJKMNPQRSTUVWXYZ";
   let code = "";
-  for (let i = 0; i < 4; i++) code += letters[Math.floor(random() * letters.length)];
+  for (let i = 0; i < 4; i++) code += SIGN_LETTERS[Math.floor(random() * SIGN_LETTERS.length)];
   return code;
 }
 

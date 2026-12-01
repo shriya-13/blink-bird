@@ -113,7 +113,7 @@ test("same seed gives the same pipe sequence on every device", () => {
 });
 
 test("protocol helpers", () => {
-  assert.match(roomCode(), /^[A-HJ-KM-NP-Z]{4}$/);
+  assert.match(roomCode(), /^[FOVWPT]{4}$/);
   assert.equal(normalizeCode(" ab-c1d "), "ABCD");
   assert.equal(sanitizeName("  <b>Shriya</b>!!  "), "bShriyab!!");
   assert.equal(sanitizeName(""), "Bird");

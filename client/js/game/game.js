@@ -6,10 +6,10 @@
 import { video, canvas, ctx, VW, VH, resizeHooks, toggleFullscreen, canFullscreen } from "../platform/canvas.js";
 import { LEFT_EYE, RIGHT_EYE, dist, getEAR, setupVision, cameraProblem } from "../vision/face.js";
 import { BLINK_THRESHOLD, HYSTERESIS, makeProfile, runDetector, detectBlink } from "../vision/blink.js";
-import { createHandTracker, heartGesture, controlGesture } from "../vision/hands.js";
+import { createHandTracker, heartGesture, controlGesture, createSwipeDetector, signGesture } from "../vision/hands.js";
 import { createSound } from "../audio/sound.js";
 import { openRace } from "../net/transports.js";
-import { mulberry32 } from "../shared/protocol.js";
+import { mulberry32, SIGNS, letterForSign } from "../shared/protocol.js";
 import { detectServer, hasServer, fetchLeaderboard, submitScore } from "../api/leaderboard.js";
 import { createLobby } from "../ui/lobby.js";
 import { drawIcon, drawRichText, measureRich } from "../ui/icons.js";
@@ -237,7 +237,7 @@ export function startGame() {
       return;
     }
     if (lobby.open) return;                                   // nothing runs behind the online-race window
-    if (state === "START" && pointerOnButton) return;          // reaching for Calibrate / Online race: don't start a solo run
+    if (state === "START" && (pointerOnButton || omenu || nav.idx >= 0)) return;   // picking a button: don't start a solo run
     if (net.connected && state === "START") { if (handsFailed) setReady(); return; }   // online: :thumb: means "I'm ready"
     if (net.connected && state === "GAMEOVER") { if (handsFailed) restartRun(); return; }
     if (state === "START") {
@@ -863,6 +863,8 @@ export function startGame() {
   let hands = null, handsLoading = false, handsFailed = false, handFrame = 0, heartHold = 0, heartSeen = "";
   let ctrlHold = 0, ctrlSeen = "", ctrlCooldown = 0;
   let handsSeen = 0, gestureNow = "";            // live readout under the camera box
+  // menus read the hand every camera frame (in-game: every other one), so holds there count double
+  const holdNeed = g => (g === "palm" ? PALM_HOLD : CTRL_HOLD) * (state === "START" || state === "CALIBRATE" ? 2 : 1);
   const PALM_HOLD = 11;                          // ~0.75s: pausing should never happen by accident
   const CTRL_HOLD = 6;                           // ~0.4s of holding a :thumb: / :palm: before it counts
   const HEART_HOLD = 8;                          // detections in a row (~0.5s) before it counts
@@ -873,9 +875,226 @@ export function startGame() {
     if (!hands) handsFailed = true;              // fall back to blink-to-restart
   }
 
+  // =====================================================================
+  // Hands-free menus (the no keyboard, no mouse track)
+  //   Home screen: swipe a hand left/right in the air to move the highlight,
+  //   hold :thumb: to press it. Online race: Quick match / Create room /
+  //   Join with code, where the code is 4 hand signs confirmed one at a time.
+  // =====================================================================
+  const swipe = createSwipeDetector();
+  const nav = { idx: -1, idle: 0 };
+  let omenu = null;          // { mode: "menu" | "waiting" | "code", status, code, entry }
+  const NAV_IDLE = 480;      // ticks (~8s) before an untouched highlight fades away
+  const SIGN_HOLD = 16;      // camera frames (~0.55s) a sign must be held before we ask about it
+  const NAV_LABEL = {
+    calib: () => faces[0].profile ? ":target: Recalibrate" : ":target: Calibrate", online: () => ":globe: Online race",
+    sound: () => Sound.muted ? ":speakerOff: Sound off" : ":speaker: Sound on", leave: () => ":globe: Leave race",
+    quick: () => ":swords: Quick match", create: () => ":link: Create room", join: () => ":palm: Join with code",
+    back: () => "Back", cancel: () => "Cancel"
+  };
+
+  function navItems() {
+    if (state !== "START" || lobby.open || handsFailed) return [];
+    if (omenu) {
+      if (omenu.mode === "code") return [];
+      if (omenu.mode === "waiting") return ["cancel"];
+      return hasServer() ? ["quick", "create", "join", "back"] : ["create", "join", "back"];
+    }
+    return net.connected ? ["leave", "sound"] : ["calib", "online", "sound"];
+  }
+
+  function openOnlineMenu(status = "") { omenu = { mode: "menu", status }; nav.idx = 0; nav.idle = 0; }
+  function closeOnlineMenu() { omenu = null; nav.idx = 1; nav.idle = 0; }
+
+  function activateNav(item) {
+    Sound.fx.uiClick();
+    nav.idle = 0;
+    switch (item) {
+      case "calib": nav.idx = -1; startCalibration(); break;
+      case "online": openOnlineMenu(); break;
+      case "sound": Sound.toggleMute(); break;
+      case "leave": leaveRoom(); nav.idx = -1; break;
+      case "quick": omenu = { mode: "waiting", status: "Looking for a rival…" }; nav.idx = 0; connectRace("quick", "", "server"); break;
+      case "create": omenu = { mode: "waiting", status: "Opening a room…" }; nav.idx = 0; connectRace("create", "", hasServer() ? "server" : "p2p"); break;
+      case "join": omenu = { mode: "code", entry: { seq: [], cand: "", hold: 0, ask: "", cooldown: 10 } }; swipe.reset(); break;
+      case "back": closeOnlineMenu(); break;
+      case "cancel": leaveRoom(true); openOnlineMenu(); break;
+    }
+  }
+
+  // Swipes on the home screen + the room-code entry. Returns true when it owns the hands this frame.
+  function handsFreeMenus(list) {
+    const items = navItems();
+    const entering = state === "START" && omenu && omenu.mode === "code" && !lobby.open;
+    if (!items.length && !entering) { swipe.reset(); return false; }
+    const dir = swipe.update(list);
+    if (!entering) {
+      if (dir) {
+        const k = dir === "right" ? 1 : -1;
+        nav.idx = nav.idx < 0 ? (k > 0 ? 0 : items.length - 1) : (nav.idx + k + items.length) % items.length;
+        nav.idle = 0; ctrlHold = 0;
+        Sound.fx.blip();
+      }
+      return false;
+    }
+    // ---- entering a code: show a sign, confirm it with a swipe ----
+    const e = omenu.entry;
+    if (e.cooldown > 0) e.cooldown--;
+    if (e.ask) {
+      if (dir === "right") {                              // yes
+        e.seq.push(e.ask); e.ask = ""; e.cand = ""; e.hold = 0; e.cooldown = 14;
+        Sound.fx.score();
+        if (e.seq.length === 4) {
+          const code = e.seq.map(letterForSign).join("");
+          omenu = { mode: "waiting", status: `Joining room ${code}…`, code };
+          nav.idx = 0;
+          connectRace("join", code, hasServer() ? "server" : "p2p");
+        }
+      } else if (dir === "left") {                        // no: show it again
+        e.ask = ""; e.cand = ""; e.hold = 0; e.cooldown = 10;
+        Sound.fx.boing();
+      }
+      return true;
+    }
+    if (dir === "left") {                                  // nothing being asked: swipe left = delete / back
+      if (e.seq.length) { e.seq.pop(); e.cooldown = 10; Sound.fx.blip(); } else { openOnlineMenu(); nav.idx = 2; }
+      return true;
+    }
+    if (dir) return true;
+    const sg = e.cooldown ? "" : signGesture(list);
+    if (sg && sg === e.cand) e.hold++;
+    else { e.cand = sg; e.hold = sg ? 1 : 0; }
+    if (e.hold >= SIGN_HOLD) { e.ask = sg; e.hold = 0; Sound.fx.blip(); }
+    return true;
+  }
+
+  function navRect(item, i, items) {
+    if (omenu) return omenuRects(items)[i];
+    const B = startButtons();
+    if (item === "calib") return B.calib;
+    if (item === "online" || item === "leave") return B.online;
+    if (item === "sound") return { x: 8, y: VH - GROUND_H / 2 - 13, w: 28, h: 30, round: true };
+    return null;
+  }
+
+  function omenuBox() {
+    const w = Math.min(440, VW - 24), h = 258;
+    return { x: VW / 2 - w / 2, y: 178, w, h };
+  }
+  function omenuRects(items) {
+    const P = omenuBox(), gap = 8;
+    const w = Math.min(120, (P.w - 24 - gap * (items.length - 1)) / items.length), h = 34;
+    const total = w * items.length + gap * (items.length - 1);
+    return items.map((_, i) => ({ x: VW / 2 - total / 2 + i * (w + gap), y: P.y + (items.length === 1 ? P.h - 56 : 64), w, h }));
+  }
+
+  // glowing highlight around the selected button + how-to hint
+  function drawNav() {
+    if (state !== "START" || lobby.open || handsFailed || visionStatus !== "ready") return;
+    if (omenu) drawOnlineMenu();
+    const items = navItems();
+    if (nav.idx >= items.length) nav.idx = items.length - 1;
+    if (nav.idx >= 0 && items.length) {
+      const r = navRect(items[nav.idx], nav.idx, items);
+      if (r) {
+        const pulse = 0.6 + 0.4 * Math.sin(performance.now() / 160);
+        ctx.save();
+        ctx.strokeStyle = `rgba(0,245,212,${pulse})`; ctx.lineWidth = 3.5;
+        ctx.shadowColor = "#00f5d4"; ctx.shadowBlur = 14;
+        ctx.beginPath();
+        if (r.round) ctx.arc(r.x + r.w / 2, r.y + r.h / 2, 17, 0, Math.PI * 2);
+        else ctx.roundRect(r.x - 4, r.y - 4, r.w + 8, r.h + 8, 19);
+        ctx.stroke();
+        ctx.restore();
+        if (!omenu) {
+        const below = r.round ? { x: r.x + 40, y: r.y + r.h / 2 + 4, align: "left" } : { x: r.x + r.w / 2, y: r.y + r.h + 20, align: "center" };
+        drawRichText(ctx, ":thumb: hold to press", below.x, below.y, { font: "bold 11px sans-serif", color: "#00f5d4", align: below.align, lineWidth: 3 });
+        }
+      }
+    }
+    if (!omenu && hands && nav.idx < 0) {
+      drawRichText(ctx, ":palm: Hands-free: swipe in the air to pick a button", VW / 2, 264, { font: "bold 12px sans-serif", color: "#fff", lineWidth: 3 });
+    }
+  }
+
+  function drawOnlineMenu() {
+    const P = omenuBox(), cx = VW / 2;
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,0.45)"; ctx.shadowBlur = 18; ctx.shadowOffsetY = 6;
+    ctx.fillStyle = "#111829";
+    ctx.beginPath(); ctx.roundRect(P.x, P.y, P.w, P.h, 16); ctx.fill();
+    ctx.shadowColor = "transparent";
+    ctx.strokeStyle = "#00f5d4"; ctx.lineWidth = 2; ctx.stroke();
+    const title = omenu.mode === "code" ? ":palm: Enter the room code" : ":globe: Online race";
+    drawRichText(ctx, title, cx, P.y + 34, { font: "800 20px sans-serif", color: "#eef2f8", outline: false });
+
+    if (omenu.mode === "code") { drawCodeEntry(P); ctx.restore(); return; }
+
+    const items = navItems();
+    omenuRects(items).forEach((r, i) => {
+      ctx.fillStyle = i === nav.idx ? "#00f5d4" : "rgba(255,255,255,0.1)";
+      ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, 17); ctx.fill();
+      drawRichText(ctx, NAV_LABEL[items[i]](), r.x + r.w / 2, r.y + 22, { font: "bold 13px sans-serif", color: i === nav.idx ? "#111" : "#eef2f8", outline: false, maxWidth: r.w - 10 });
+    });
+
+    if (omenu.mode === "waiting" && omenu.code) {
+      // show the code as hand signs so a friend can copy it with their hand (or type the letters)
+      const letters = omenu.code.split(""), size = 34, step = 74;
+      letters.forEach((L, i) => {
+        const x = cx - (letters.length - 1) * step / 2 + i * step, y = P.y + 82;
+        ctx.fillStyle = "rgba(255,255,255,0.08)";
+        ctx.beginPath(); ctx.roundRect(x - 30, y - 26, 60, 68, 10); ctx.fill();
+        if (SIGNS[L]) drawIcon(ctx, SIGNS[L].id === "thumbsUp" ? "thumb" : SIGNS[L].id, x, y, size);
+        drawRichText(ctx, `${L}`, x, y + 34, { font: "800 14px sans-serif", color: "#ffd166", outline: false });
+      });
+      drawRichText(ctx, "Your friend: Online race › Join with code, then copy these signs", cx, P.y + 140, { font: "12px sans-serif", color: "#9fb0c8", outline: false });
+    }
+    const status = omenu.status || (omenu.mode === "menu" ? "Swipe to choose · :thumb: hold to press" : "");
+    if (status) drawRichText(ctx, status, cx, P.y + (omenu.mode === "waiting" && omenu.code ? 160 : 132), { font: "bold 14px sans-serif", color: "#ffd166", outline: false, maxWidth: P.w - 24 });
+    ctx.restore();
+  }
+
+  function drawCodeEntry(P) {
+    const e = omenu.entry, cx = VW / 2, step = 74;
+    for (let i = 0; i < 4; i++) {
+      const x = cx - 1.5 * step + i * step, y = P.y + 84;
+      const cur = i === e.seq.length;
+      ctx.fillStyle = cur ? "rgba(0,245,212,0.16)" : "rgba(255,255,255,0.07)";
+      ctx.strokeStyle = cur ? "#00f5d4" : "rgba(255,255,255,0.25)"; ctx.lineWidth = cur ? 2 : 1;
+      ctx.setLineDash(i < e.seq.length ? [] : [5, 4]);
+      ctx.beginPath(); ctx.roundRect(x - 30, y - 28, 60, 60, 10); ctx.fill(); ctx.stroke();
+      ctx.setLineDash([]);
+      const id = e.seq[i] || (cur && e.ask);
+      if (id) {
+        ctx.globalAlpha = e.seq[i] ? 1 : 0.55;
+        drawIcon(ctx, id === "thumbsUp" ? "thumb" : id, x, y + 2, 34);
+        ctx.globalAlpha = 1;
+      } else drawRichText(ctx, String(i + 1), x, y + 9, { font: "800 22px sans-serif", color: "rgba(255,255,255,0.3)", outline: false });
+    }
+    const name = id => (Object.values(SIGNS).find(v => v.id === id) || {}).name || id;
+    if (e.ask) {
+      // the confirmation dialogue
+      const w = Math.min(360, P.w - 30), x = cx - w / 2, y = P.y + 128;
+      ctx.fillStyle = "#0b1020"; ctx.strokeStyle = "#ffd166"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.roundRect(x, y, w, 76, 12); ctx.fill(); ctx.stroke();
+      drawRichText(ctx, `Are you showing :${e.ask === "thumbsUp" ? "thumb" : e.ask}: ${name(e.ask)}?`, cx, y + 30, { font: "bold 17px sans-serif", color: "#fff", outline: false, maxWidth: w - 20 });
+      drawRichText(ctx, "swipe right = yes  ·  swipe left = no", cx, y + 58, { font: "bold 13px sans-serif", color: "#ffd166", outline: false });
+    } else {
+      const seeing = e.cand ? `Seeing :${e.cand === "thumbsUp" ? "thumb" : e.cand}: ${name(e.cand)}… hold it` : `Show sign ${e.seq.length + 1} of 4 to the camera`;
+      drawRichText(ctx, seeing, cx, P.y + 150, { font: "bold 15px sans-serif", color: e.cand ? "#00f5d4" : "#eef2f8", outline: false });
+      if (e.cand) {
+        const p = Math.min(1, e.hold / SIGN_HOLD);
+        ctx.fillStyle = "rgba(255,255,255,0.15)"; ctx.fillRect(cx - 80, P.y + 162, 160, 5);
+        ctx.fillStyle = "#00f5d4"; ctx.fillRect(cx - 80, P.y + 162, 160 * p, 5);
+      }
+      drawRichText(ctx, e.seq.length ? "swipe left to delete the last sign" : "swipe left to go back", cx, P.y + 198, { font: "12px sans-serif", color: "#9fb0c8", outline: false });
+    }
+  }
+
   function processHands() {
     if (!hands) { loadHands(); return; }
-    if (++handFrame % 2) return;                 // every other camera frame is plenty
+    // every other camera frame is plenty in-game; menus read every frame so air swipes feel instant
+    if (++handFrame % 2 && state !== "START" && state !== "CALIBRATE") return;
     const res = hands.detectForVideo(video, performance.now());
     const list = res && res.landmarks && res.landmarks.length ? res.landmarks : null;
 
@@ -883,18 +1102,28 @@ export function startGame() {
     const ctrl = list ? controlGesture(list) : "";
     handsSeen = list ? list.length : 0;
     gestureNow = ctrl;
-    const useful = !lobby.open && ((ctrl === "palm" && state === "PLAYING" && !net.racing) ||
-                   (ctrl === "thumbsUp" && ((state === "GAMEOVER" && !(net.connected && net.ready)) || state === "PAUSED" || (state === "START" && net.connected && !net.ready))));
+    if (handsFreeMenus(list)) { ctrlHold = 0; return; }       // entering a room code: hand signs mean letters, not commands
+    const items = navItems();
+    const calibDone = state === "CALIBRATE" && calib && calib.phase === "results" && calib.t > 30;
+    const useful = !lobby.open && (
+      (ctrl === "palm" && ((state === "PLAYING" && !net.racing) || state === "CALIBRATE")) ||
+      (ctrl === "thumbsUp" && ((state === "GAMEOVER" && !(net.connected && net.ready)) || state === "PAUSED" || calibDone ||
+        (state === "START" && (nav.idx >= 0 && nav.idx < items.length || (net.connected && !net.ready))))));
     if (ctrlCooldown > 0) ctrlCooldown--;
     if (useful && ctrlCooldown === 0) {
       if (ctrl !== ctrlSeen) ctrlHold = 0;
       ctrlSeen = ctrl;
       ctrlHold++;
-      if (ctrlHold >= (ctrl === "palm" ? PALM_HOLD : CTRL_HOLD)) {
+      if (ctrlHold >= holdNeed(ctrl)) {
         ctrlHold = 0; ctrlCooldown = 20;
-        if (ctrl === "palm") pauseGame();
+        if (ctrl === "palm") {
+          if (state === "CALIBRATE") {                     // :palm: cancels calibration, or redoes it from the results
+            if (calib && calib.phase === "results") { state = "START"; startCalibration(); } else endCalibration();
+          } else pauseGame();
+        }
         else if (state === "PAUSED") resumeGame();
-        else if (state === "START") setReady();
+        else if (state === "CALIBRATE") endCalibration();
+        else if (state === "START") { if (nav.idx >= 0 && nav.idx < items.length) activateNav(items[nav.idx]); else setReady(); }
         else restartRun();
       }
     } else ctrlHold = Math.max(0, ctrlHold - 1);
@@ -928,9 +1157,10 @@ export function startGame() {
   // Progress while a :thumb: / :palm: is being held
   function drawCtrlMeter() {
     if (ctrlHold <= 0) return;
-    const p = Math.min(1, ctrlHold / (ctrlSeen === "palm" ? PALM_HOLD : CTRL_HOLD));
-    const label = ctrlSeen === "palm" ? ":palm: pausing…" : state === "PAUSED" ? ":thumb: resuming…"
-      : state === "START" ? ":thumb: ready…" : net.connected ? ":thumb: rematch…" : ":thumb: restarting…";
+    const p = Math.min(1, ctrlHold / holdNeed(ctrlSeen));
+    const label = ctrlSeen === "palm" ? (state === "CALIBRATE" ? (calib && calib.phase === "results" ? ":palm: redo…" : ":palm: cancelling…") : ":palm: pausing…")
+      : state === "PAUSED" ? ":thumb: resuming…" : state === "CALIBRATE" ? ":thumb: done…"
+      : state === "START" ? (nav.idx >= 0 ? ":thumb: pressing…" : ":thumb: ready…") : net.connected ? ":thumb: rematch…" : ":thumb: restarting…";
     const w = 180, x = VW / 2 - w / 2, y = VH - GROUND_H - 78;
     ctx.save();
     ctx.fillStyle = "rgba(0,0,0,0.6)";
@@ -1216,7 +1446,10 @@ export function startGame() {
   function onNet(m) {
     if (!m || !m.type) return;
     switch (m.type) {
-      case "room": lobby.showShare(m.code, net.via); break;
+      case "room":
+        lobby.showShare(m.code, net.via);
+        if (omenu) omenu = { mode: "waiting", code: m.quick ? "" : m.code, status: m.quick ? "Looking for a rival… (quick match)" : "Waiting for your friend to join…" };
+        break;
       case "joined": onConnected(m.rivalName); break;
       case "pong": { const rtt = performance.now() - m.t; net.ping = net.ping ? net.ping * 0.7 + rtt * 0.3 : rtt; break; }
       case "rivalReady": net.rivalReady = true; break;
@@ -1229,7 +1462,10 @@ export function startGame() {
         if (rival) { rival.alive = false; rival.score = m.rival; }
         setTimeout(refreshBoard, 800);
         break;
-      case "error": lobby.setStatus(m.message, true); break;
+      case "error":
+        lobby.setStatus(m.message, true);
+        if (omenu) { leaveRoom(true); openOnlineMenu(m.message); nav.idx = 2; }
+        break;
       case "left": {
         const was = net.connected;
         leaveRoom(true);
@@ -1245,6 +1481,7 @@ export function startGame() {
     net.rivalName = rivalName || "Rival";
     net.note = "";
     lobby.hide();
+    omenu = null; nav.idx = -1;
     // Online races are 1 bird per device. Two people at one laptop may have tripped
     // the automatic co-op (and its intro) before the race connected, so undo that.
     if (playerMode === 2 || state === "MP_INTRO") {
@@ -1717,6 +1954,8 @@ export function startGame() {
     updateParticles();
     updateFamily();
     updateNet();
+    if (nav.idx >= 0 && !omenu && ++nav.idle > NAV_IDLE) nav.idx = -1;
+    if (state !== "START" && (omenu || nav.idx >= 0)) { omenu = null; nav.idx = -1; }
     if (state === "CALIBRATE") { updateCalibration(); return; }
 
     // Automatic mode: two faces -> co-op (any time it's safe), one face -> solo (between rounds)
@@ -2956,6 +3195,7 @@ export function startGame() {
     if (state === "CALIBRATE") drawCalibration();
     if (state === "MP_INTRO") drawMultiplayerIntro();
     drawSoundButton();
+    drawNav();
   }
 
   function drawCountdown() {

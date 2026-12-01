@@ -31,6 +31,25 @@ function miniBird(c, body, wing, { horns = false } = {}) {
   c.beginPath(); c.moveTo(6.5, 0); c.lineTo(11, 1.5); c.lineTo(6.5, 3.5); c.closePath(); fillStroke(c, PAL.orange, 1.1);
 }
 function hand(c) { c.lineJoin = "round"; c.lineCap = "round"; }
+// a hand sign seen from the front: which of index/middle/ring/pinky are up, with optional V spread
+function handSign(c, upMask, spread = 0) {
+  hand(c);
+  c.fillStyle = PAL.skin; c.strokeStyle = OUT; c.lineWidth = 1.4;
+  const xs = [-4.8, -1.6, 1.6, 4.8];
+  xs.forEach((x, i) => {
+    c.save();
+    if (upMask[i]) {
+      c.translate(x, -1); c.rotate(spread * (i === 0 ? -1 : i === 1 ? 1 : 0));
+      c.beginPath(); c.roundRect(-1.5, -9.5, 3, 10, 1.5); c.fill(); c.stroke();
+    } else {
+      c.beginPath(); c.roundRect(x - 1.55, -3.2, 3.1, 4.4, 1.55); c.fill(); c.stroke();   // folded knuckle
+    }
+    c.restore();
+  });
+  c.beginPath(); c.roundRect(-6.6, -1.5, 13.2, 10.5, 3.5); c.fill(); c.stroke();          // palm
+  c.save(); c.translate(-5.2, 4); c.rotate(0.9);                                          // thumb tucked across
+  c.beginPath(); c.roundRect(-1.6, -5.5, 3.2, 7, 1.6); c.fill(); c.stroke(); c.restore();
+}
 
 export const ICONS = {
   heart: c => { heartPath(c); fillStroke(c, PAL.pink); c.fillStyle = "rgba(255,255,255,0.55)"; c.beginPath(); c.ellipse(-4, -3, 1.6, 1.1, -0.6, 0, Math.PI * 2); c.fill(); },
@@ -63,6 +82,10 @@ export const ICONS = {
     c.restore();
   },
   palm: c => { hand(c); c.fillStyle = PAL.skin; c.strokeStyle = OUT; c.lineWidth = 1.5; [[-5, -9], [-1.7, -10.5], [1.7, -10], [5, -8]].forEach(([x, top]) => { c.beginPath(); c.roundRect(x - 1.5, top, 3, 9, 1.5); c.fill(); c.stroke(); }); c.beginPath(); c.roundRect(-6.5, -2, 13, 11, 4); c.fill(); c.stroke(); c.save(); c.translate(-6.5, 3); c.rotate(-0.8); c.beginPath(); c.roundRect(-1.5, -7, 3, 7, 1.5); c.fill(); c.stroke(); c.restore(); },
+  fist: c => handSign(c, [0, 0, 0, 0]),
+  point: c => handSign(c, [1, 0, 0, 0]),
+  peace: c => handSign(c, [1, 1, 0, 0], 0.28),
+  three: c => handSign(c, [1, 1, 1, 0]),
   pause: c => { c.fillStyle = PAL.white; c.strokeStyle = OUT; c.lineWidth = 1.6; c.beginPath(); c.roundRect(-7, -8, 5, 16, 1.5); c.roundRect(2, -8, 5, 16, 1.5); c.fill(); c.stroke(); },
   target: c => { [[9, PAL.red], [6.3, PAL.white], [3.6, PAL.red]].forEach(([r, f]) => { c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); fillStroke(c, f, 1.2); }); c.fillStyle = PAL.white; c.beginPath(); c.arc(0, 0, 1.2, 0, Math.PI * 2); c.fill(); },
   eye: c => { c.beginPath(); c.moveTo(-9.5, 0); c.quadraticCurveTo(0, -8.5, 9.5, 0); c.quadraticCurveTo(0, 8.5, -9.5, 0); fillStroke(c, PAL.white); c.beginPath(); c.arc(0, 0, 3.6, 0, Math.PI * 2); fillStroke(c, PAL.blue, 1.1); c.fillStyle = OUT; c.beginPath(); c.arc(0, 0, 1.6, 0, Math.PI * 2); c.fill(); },

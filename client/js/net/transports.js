@@ -39,6 +39,7 @@ function serverTransport({ action, code, name, onMessage, onStatus }) {
     ws.onopen = () => {
       opened = true;
       if (action === "create") t.send({ type: "create", name });
+      else if (action === "quick") t.send({ type: "quick", name });
       else t.send({ type: "join", code: normalizeCode(code), name });
       resolve(t);
     };

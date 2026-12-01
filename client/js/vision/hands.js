@@ -82,3 +82,56 @@ export function controlGesture(list) {
   }
   return "";
 }
+
+// Air swipe for the hands-free menus: a quick sideways sweep of a hand.
+// Follows the palm centre (in screen direction: the preview is mirrored) and
+// reports "left" / "right" once per sweep, then ignores the hand briefly so
+// the return movement doesn't swipe back.
+export function createSwipeDetector({ minTravel = 0.16, windowMs = 500, cooldownMs = 550 } = {}) {
+  let trail = [], until = 0;
+  return {
+    reset() { trail = []; },
+    update(list, now = performance.now()) {
+      if (!list || !list.length) { trail = []; return ""; }
+      const h = list[0];
+      const pts = [0, 5, 9, 13, 17];
+      const x = 1 - pts.reduce((a, i) => a + h[i].x, 0) / pts.length;    // mirrored to match the screen
+      const y = pts.reduce((a, i) => a + h[i].y, 0) / pts.length;
+      if (now < until) { trail = []; return ""; }
+      trail.push({ x, y, t: now });
+      while (trail.length && now - trail[0].t > windowMs) trail.shift();
+      if (trail.length < 2) return "";
+      const first = trail[0];
+      const dx = x - first.x, dy = y - first.y;
+      if (Math.abs(dx) > minTravel && Math.abs(dy) < Math.abs(dx) * 0.6) {
+        trail = []; until = now + cooldownMs;
+        return dx > 0 ? "right" : "left";
+      }
+      return "";
+    }
+  };
+}
+
+// Hand signs for entering a room code without a keyboard:
+// "fist" | "point" (one finger) | "peace" | "three" | "palm" | "thumbsUp" | ""
+export function signGesture(list) {
+  if (!list || !list.length) return "";
+  const AR = (video.videoWidth && video.videoHeight) ? video.videoWidth / video.videoHeight : 4 / 3;
+  const d = (a, b) => Math.hypot((a.x - b.x) * AR, a.y - b.y);
+  const h = list[0];
+  const s = d(h[0], h[9]);
+  if (s < 0.02) return "";
+  const ctl = controlGesture([h]);
+  if (ctl === "thumbsUp") return "thumbsUp";
+  // a finger counts as up when its tip is well beyond its middle joint and far from the wrist
+  const fingers = [[8, 6], [12, 10], [16, 14], [20, 18]];
+  const up = fingers.map(([t, p], i) => d(h[t], h[0]) > d(h[p], h[0]) * 1.12 && d(h[t], h[0]) > s * (i === 3 ? 1.1 : 1.3));
+  const n = up.filter(Boolean).length;
+  const thumbAway = d(h[4], h[5]) > 0.45 * s;
+  if (n === 4 && thumbAway) return "palm";
+  if (n === 0) return "fist";
+  if (n === 1 && up[0]) return "point";
+  if (n === 2 && up[0] && up[1]) return "peace";
+  if (n === 3 && up[0] && up[1] && up[2]) return "three";
+  return "";
+}
