@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Flappy Bird controlled by your eyes: blink to flap, smile to unleash the monster.">
+  <title>Blink Bird</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E🐦%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <video id="webcam" autoplay playsinline muted></video>
+  <canvas id="game" width="400" height="600"></canvas>
+  <div id="lobby" class="hidden">
+    <div class="card">
+      <button class="x" id="lobbyClose" aria-label="Close">✕</button>
+      <h2>🌐 Online race</h2>
+      <p class="sub">Race a friend on another device. You both get the same pipes, and whoever survives longer wins.</p>
+      <label class="name">Your name <input id="playerName" maxlength="16" autocomplete="off" spellcheck="false"></label>
+      <button id="createRoom" class="big">Create a room</button>
+      <div class="or">or join one</div>
+      <div class="row"><input id="roomInput" maxlength="4" placeholder="CODE" autocomplete="off" autocapitalize="characters"><button id="joinRoom">Join</button></div>
+      <label class="local"><input type="checkbox" id="sameComputer"> Same computer (two browser tabs, no internet needed)</label>
+      <div id="lobbyStatus"></div>
+      <div id="lobbyVia"></div>
+      <div id="shareBox" class="hidden">Your room code<b id="roomCode"></b>On the other device: open the game → Online race → enter the code. Or send this link:
+        <div class="link"><input id="shareLink" readonly><button id="copyLink">Copy</button></div>
+      </div>
+    </div>
+  </div>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

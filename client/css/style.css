@@ -1,0 +1,25 @@
+/* Blink Bird */
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+body { display: flex; justify-content: center; align-items: center; font-family: sans-serif; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+canvas { display: block; background: #70c5ce; }
+/* Safari won't decode frames for a display:none video, so keep it rendered but invisible */
+video { position: absolute; left: 0; top: 0; width: 2px; height: 2px; opacity: 0; pointer-events: none; }
+/* online race lobby */
+#lobby { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(5,8,18,0.72); z-index: 10; font-family: system-ui, -apple-system, sans-serif; -webkit-user-select: text; user-select: text; }
+#lobby.hidden, #lobby .hidden { display: none; }
+#lobby .card { position: relative; width: min(420px, 92vw); background: #141b2d; color: #e6f0ff; border: 2px solid #00f5d4; border-radius: 18px; padding: 22px 22px 18px; box-shadow: 0 0 40px rgba(0,245,212,0.25); }
+#lobby h2 { margin: 0 0 4px; font-size: 22px; }
+#lobby .sub { margin: 0 0 16px; color: #9ab; font-size: 14px; }
+#lobby button { font: inherit; font-weight: 700; border: 2px solid #000; border-radius: 12px; padding: 10px 14px; cursor: pointer; background: #00f5d4; color: #111; }
+#lobby button.big { width: 100%; font-size: 17px; }
+#lobby .x { position: absolute; top: 10px; right: 10px; background: transparent; border: none; color: #9ab; font-size: 18px; padding: 4px 8px; }
+#lobby .or { text-align: center; color: #9ab; margin: 12px 0 8px; font-size: 13px; }
+#lobby .row { display: flex; gap: 8px; }
+#lobby input[type=text], #lobby #roomInput, #lobby #shareLink { flex: 1; font: inherit; font-size: 18px; letter-spacing: 4px; text-transform: uppercase; text-align: center; padding: 9px; border-radius: 12px; border: 2px solid #345; background: #0b1020; color: #fff; min-width: 0; }
+#lobby #shareLink { font-size: 12px; letter-spacing: 0; text-transform: none; text-align: left; }
+#lobby .local { display: block; margin-top: 12px; font-size: 13px; color: #9ab; }
+#lobbyStatus { margin-top: 12px; min-height: 18px; font-size: 14px; color: #ffd166; }
+#lobbyStatus.bad { color: #ff8fab; }
+#shareBox { margin-top: 12px; padding: 12px; border-radius: 12px; background: #0b1020; font-size: 13px; color: #9ab; }
+#shareBox b { display: block; font-size: 34px; letter-spacing: 8px; color: #00f5d4; margin: 4px 0 6px; }
+#shareBox .link { display: flex; gap: 6px; margin-top: 8px; }
