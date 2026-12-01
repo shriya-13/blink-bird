@@ -231,14 +231,18 @@ export function startGame() {
   }
   reset();
 
-  function flap(playerIdx = 0) {
+  // src: "blink" (camera) | "key" | "click". Keyboard and mouse always work; blinks are
+  // reflexes, so on the home screen they don't start a run (thumbs up does).
+  function flap(playerIdx = 0, src = "key") {
     if (state === "CALIBRATE") {                          // blink to leave the results screen
       if (calib && calib.phase === "results" && calib.t > 90) endCalibration();
       return;
     }
     if (lobby.open) return;                                   // nothing runs behind the online-race window
-    if (state === "START" && (pointerOnButton || omenu || nav.idx >= 0)) return;   // picking a button: don't start a solo run
-    if (net.connected && state === "START") { if (handsFailed) setReady(); return; }   // online: :thumb: means "I'm ready"
+    if (state === "START" && intro) return;                   // the how-to-play cards are up
+    if (state === "START" && src === "blink" && !handsFailed) return;
+    if (state === "START" && omenu) return;                   // the online menu is open
+    if (net.connected && state === "START") { setReady(); return; }   // online: "I'm ready"
     if (net.connected && state === "GAMEOVER") { if (handsFailed) restartRun(); return; }
     if (state === "START") {
       startRun();
@@ -900,13 +904,140 @@ export function startGame() {
   };
 
   function navItems() {
-    if (state !== "START" || lobby.open || handsFailed) return [];
+    if (state !== "START" || lobby.open || handsFailed || intro) return [];
     if (omenu) {
       if (omenu.mode === "code") return [];
       if (omenu.mode === "waiting") return ["cancel"];
       return hasServer() ? ["quick", "create", "join", "back"] : ["create", "join", "back"];
     }
     return net.connected ? ["leave", "sound"] : ["calib", "online", "sound"];
+  }
+
+  // ---- How to play: cards shown while the page (camera + models) loads ----
+  let intro = { i: 0, t: 0 };
+  const INTRO_TICKS = 420;                         // ~7s per card, then it moves on by itself
+  const INTRO = [
+    { title: "Move around the menu",
+      hands: ":point: Point a finger and flick it left or right to move the highlight",
+      keys: "Mouse: click a button  ·  Keys: ← → arrows" },
+    { title: "Press a button",
+      hands: ":thumb: Hold a thumbs up to press the highlighted button",
+      keys: "Mouse: click  ·  Keys: Enter" },
+    { title: "Start, then blink to fly",
+      hands: ":thumb: Thumbs up (nothing highlighted) starts a run. Then every blink flaps!",
+      keys: "Keys: Space to start and to flap  ·  Mouse: click" },
+    { title: "Pause and resume",
+      hands: ":palm: Show an open palm to pause  ·  :thumb: thumbs up to resume",
+      keys: "Keys: P  ·  Mouse: click to resume" }
+  ];
+  function introStep(k) {
+    if (!intro) return;
+    const i = intro.i + k;
+    if (i < 0) return;
+    if (i >= INTRO.length) { endIntro(); return; }
+    intro = { i, t: 0 };
+    Sound.fx.blip();
+  }
+  function endIntro() { intro = null; nav.idx = -1; ctrlHold = 0; ctrlCooldown = 25; Sound.fx.uiClick(); }
+
+  function drawIntro() {
+    const c = INTRO[intro.i], cx = VW / 2, now = performance.now();
+    const w = Math.min(560, VW - 24), h = 330, x = cx - w / 2, y = Math.max(70, VH / 2 - h / 2 - 20);
+    ctx.save();
+    ctx.fillStyle = "rgba(8,12,24,0.78)"; ctx.fillRect(-10, -10, VW + 20, VH + 20);
+    ctx.shadowColor = "rgba(0,0,0,0.5)"; ctx.shadowBlur = 22; ctx.shadowOffsetY = 8;
+    ctx.fillStyle = "#111829"; ctx.beginPath(); ctx.roundRect(x, y, w, h, 18); ctx.fill();
+    ctx.shadowColor = "transparent";
+    ctx.strokeStyle = "#00f5d4"; ctx.lineWidth = 2; ctx.stroke();
+    drawRichText(ctx, "HOW TO PLAY", cx, y + 30, { font: "800 12px sans-serif", color: "#00f5d4", outline: false });
+    drawRichText(ctx, c.title, cx, y + 60, { font: "800 24px sans-serif", color: "#eef2f8", outline: false });
+
+    // little animated demo per card
+    const dy = y + 130, T = now / 1000;
+    if (intro.i === 0 || intro.i === 1) {
+      const pw = 96, gap = 12, labels = ["Calibrate", "Online race", "Sound"];
+      const sel = intro.i === 0 ? Math.floor(T / 1.1) % 3 : 1;
+      labels.forEach((L, k) => {
+        const px = cx - (3 * pw + 2 * gap) / 2 + k * (pw + gap);
+        ctx.fillStyle = k === sel ? "#00f5d4" : "rgba(255,255,255,0.1)";
+        ctx.beginPath(); ctx.roundRect(px, dy - 32, pw, 28, 14); ctx.fill();
+        if (k === sel) { ctx.strokeStyle = "rgba(0,245,212,0.6)"; ctx.lineWidth = 3; ctx.beginPath(); ctx.roundRect(px - 4, dy - 36, pw + 8, 36, 18); ctx.stroke(); }
+        drawRichText(ctx, L, px + pw / 2, dy - 13, { font: "bold 12px sans-serif", color: k === sel ? "#111" : "#cfd8e6", outline: false });
+      });
+      if (intro.i === 0) {
+        const ph = (T % 1.1) / 1.1, fx = cx - 70 + Math.min(1, ph * 2.2) * 140;     // flick to the right, then repeat
+        ctx.globalAlpha = ph < 0.6 ? 1 : 1 - (ph - 0.6) / 0.4;
+        drawIcon(ctx, "point", fx, dy + 34, 40);
+        ctx.globalAlpha = 1;
+        drawRichText(ctx, "→", fx + 34, dy + 40, { font: "800 22px sans-serif", color: "#00f5d4", outline: false });
+      } else {
+        const p = (T % 1.6) / 1.2;
+        drawIcon(ctx, "thumb", cx, dy + 34, 40);
+        ctx.strokeStyle = "rgba(255,255,255,0.15)"; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.arc(cx, dy + 34, 28, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = "#00f5d4";
+        ctx.beginPath(); ctx.arc(cx, dy + 34, 28, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, p)); ctx.stroke();
+      }
+    } else if (intro.i === 2) {
+      drawIcon(ctx, "thumb", cx - 110, dy + 4, 44);
+      drawRichText(ctx, "→", cx - 55, dy + 12, { font: "800 24px sans-serif", color: "#9fb0c8", outline: false });
+      const blink = (T % 0.9) < 0.15;
+      const by = dy + 4 + (blink ? -10 : Math.sin(T * 4) * 3);
+      ctx.save(); ctx.translate(cx + 10, by);
+      ctx.fillStyle = "#f7d51d"; ctx.strokeStyle = "#000"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(0, 0, 16, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#f0a30a"; ctx.beginPath(); ctx.ellipse(-6, blink ? -4 : 3, 8, 5, 0.3, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(6, -5, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#000"; ctx.beginPath(); ctx.arc(7.5, -4, 2.2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#f25c19"; ctx.beginPath(); ctx.moveTo(12, 0); ctx.lineTo(22, 3); ctx.lineTo(12, 7); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.restore();
+      drawIcon(ctx, blink ? "eyeClosed" : "eye", cx + 90, dy + 4, 34);
+      drawRichText(ctx, "blink = flap", cx + 90, dy + 40, { font: "bold 12px sans-serif", color: "#ffd166", outline: false });
+    } else {
+      const paused = (T % 3) < 1.5;
+      drawIcon(ctx, paused ? "palm" : "thumb", cx - 60, dy + 4, 46);
+      drawRichText(ctx, "→", cx, dy + 12, { font: "800 24px sans-serif", color: "#9fb0c8", outline: false });
+      if (paused) drawIcon(ctx, "pause", cx + 60, dy + 4, 40);
+      else { ctx.fillStyle = "#06d6a0"; ctx.strokeStyle = "#111"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx + 46, dy - 14); ctx.lineTo(cx + 78, dy + 4); ctx.lineTo(cx + 46, dy + 22); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+      drawRichText(ctx, paused ? "paused" : "resume", cx + 60, dy + 44, { font: "bold 12px sans-serif", color: "#ffd166", outline: false });
+    }
+
+    drawRichText(ctx, c.hands, cx, y + 228, { font: "bold 15px sans-serif", color: "#eef2f8", outline: false, maxWidth: w - 30 });
+    drawRichText(ctx, c.keys, cx, y + 254, { font: "13px sans-serif", color: "#9fb0c8", outline: false, maxWidth: w - 30 });
+    // progress dots + how to move on
+    INTRO.forEach((_, k) => {
+      ctx.fillStyle = k === intro.i ? "#00f5d4" : "rgba(255,255,255,0.25)";
+      ctx.beginPath(); ctx.arc(cx - (INTRO.length - 1) * 9 + k * 18, y + 284, k === intro.i ? 5 : 4, 0, Math.PI * 2); ctx.fill();
+    });
+    const bar = 1 - intro.t / INTRO_TICKS;
+    ctx.fillStyle = "rgba(0,245,212,0.35)"; ctx.fillRect(x + 20, y + h - 4, (w - 40) * Math.max(0, bar), 2);
+    drawRichText(ctx, ":point: flick or :thumb: / click / Space: next  ·  Esc: skip", cx, y + 312, { font: "12px sans-serif", color: "#9fb0c8", outline: false, maxWidth: w - 30 });
+    ctx.restore();
+  }
+
+  function navMove(k) {
+    const items = navItems();
+    if (!items.length) return;
+    nav.idx = nav.idx < 0 ? (k > 0 ? 0 : items.length - 1) : (nav.idx + k + items.length) % items.length;
+    nav.idle = 0; ctrlHold = 0;
+    Sound.fx.blip();
+  }
+  const PALETTE = ["fist", "point", "peace", "three", "palm", "thumbsUp"];
+  function signPaletteRects() {
+    const P = omenuBox(), size = 30, gap = 8, total = PALETTE.length * size + (PALETTE.length - 1) * gap;
+    return PALETTE.map((_, i) => ({ x: VW / 2 - total / 2 + i * (size + gap), y: P.y + P.h - 40, w: size, h: size }));
+  }
+  function codeEntryAdd(id) {                      // a confirmed sign (or a typed / clicked letter)
+    const e = omenu && omenu.entry;
+    if (!e) return;
+    e.seq.push(id); e.ask = ""; e.cand = ""; e.hold = 0; e.cooldown = 30;
+    Sound.fx.score();
+    if (e.seq.length === 4) {
+      const code = e.seq.map(letterForSign).join("");
+      omenu = { mode: "waiting", status: `Joining room ${code}…`, code };
+      nav.idx = 0;
+      connectRace("join", code, hasServer() ? "server" : "p2p");
+    }
   }
 
   function openOnlineMenu(status = "") { omenu = { mode: "menu", status }; nav.idx = 0; nav.idle = 0; }
@@ -930,17 +1061,17 @@ export function startGame() {
 
   // Swipes on the home screen + the room-code entry. Returns true when it owns the hands this frame.
   function handsFreeMenus(list) {
+    if (state === "START" && intro) {               // the how-to cards: flick a finger to page through them
+      const dir = swipe.update(list);
+      if (dir) introStep(dir === "right" ? 1 : -1);
+      return false;                                 // :thumb: still works (handled with the controls)
+    }
     const items = navItems();
     const entering = state === "START" && omenu && omenu.mode === "code" && !lobby.open;
     if (!items.length && !entering) { swipe.reset(); return false; }
     const dir = swipe.update(list);
     if (!entering) {
-      if (dir) {
-        const k = dir === "right" ? 1 : -1;
-        nav.idx = nav.idx < 0 ? (k > 0 ? 0 : items.length - 1) : (nav.idx + k + items.length) % items.length;
-        nav.idle = 0; ctrlHold = 0;
-        Sound.fx.blip();
-      }
+      if (dir) navMove(dir === "right" ? 1 : -1);
       return false;
     }
     // ---- entering a code: show a sign, confirm it with a swipe ----
@@ -948,14 +1079,7 @@ export function startGame() {
     if (e.cooldown > 0) e.cooldown--;
     if (e.ask) {
       if (dir === "right") {                              // yes
-        e.seq.push(e.ask); e.ask = ""; e.cand = ""; e.hold = 0; e.cooldown = 30;
-        Sound.fx.score();
-        if (e.seq.length === 4) {
-          const code = e.seq.map(letterForSign).join("");
-          omenu = { mode: "waiting", status: `Joining room ${code}…`, code };
-          nav.idx = 0;
-          connectRace("join", code, hasServer() ? "server" : "p2p");
-        }
+        codeEntryAdd(e.ask);
       } else if (dir === "left") {                        // no: show it again
         e.ask = ""; e.cand = ""; e.hold = 0; e.cooldown = 30;
         Sound.fx.boing();
@@ -996,7 +1120,7 @@ export function startGame() {
 
   // glowing highlight around the selected button + how-to hint
   function drawNav() {
-    if (state !== "START" || lobby.open || handsFailed || visionStatus !== "ready") return;
+    if (state !== "START" || lobby.open || handsFailed || visionStatus !== "ready" || intro) return;
     if (omenu) drawOnlineMenu();
     const items = navItems();
     if (nav.idx >= items.length) nav.idx = items.length - 1;
@@ -1086,6 +1210,12 @@ export function startGame() {
       drawRichText(ctx, `Are you showing :${e.ask === "thumbsUp" ? "thumb" : e.ask}: ${name(e.ask)}?`, cx, y + 30, { font: "bold 17px sans-serif", color: "#fff", outline: false, maxWidth: w - 20 });
       drawRichText(ctx, ":point: swipe a finger right = yes  ·  left = no", cx, y + 58, { font: "bold 13px sans-serif", color: "#ffd166", outline: false });
     } else {
+      // the six signs (also clickable, or type F O V W P T)
+      signPaletteRects().forEach((r, k) => {
+        ctx.fillStyle = "rgba(255,255,255,0.08)";
+        ctx.beginPath(); ctx.roundRect(r.x - 2, r.y - 2, r.w + 4, r.h + 4, 7); ctx.fill();
+        drawIcon(ctx, PALETTE[k] === "thumbsUp" ? "thumb" : PALETTE[k], r.x + r.w / 2, r.y + r.h / 2, 24);
+      });
       const seeing = e.cand ? `Seeing :${e.cand === "thumbsUp" ? "thumb" : e.cand}: ${name(e.cand)}… hold it` : `Show sign ${e.seq.length + 1} of 4 to the camera`;
       drawRichText(ctx, seeing, cx, P.y + 150, { font: "bold 15px sans-serif", color: e.cand ? "#00f5d4" : "#eef2f8", outline: false });
       if (e.cand) {
@@ -1114,7 +1244,7 @@ export function startGame() {
     const useful = !lobby.open && (
       (ctrl === "palm" && ((state === "PLAYING" && !net.racing) || state === "CALIBRATE")) ||
       (ctrl === "thumbsUp" && ((state === "GAMEOVER" && !(net.connected && net.ready)) || state === "PAUSED" || calibDone ||
-        (state === "START" && (omenu ? nav.idx >= 0 && nav.idx < items.length : !(net.connected && net.ready))))));
+        (state === "START" && (intro || (omenu ? nav.idx >= 0 && nav.idx < items.length : !(net.connected && net.ready)))))));
     if (ctrlCooldown > 0) ctrlCooldown--;
     if (useful && ctrlCooldown === 0) {
       if (ctrl !== ctrlSeen) ctrlHold = 0;
@@ -1130,7 +1260,8 @@ export function startGame() {
         else if (state === "PAUSED") resumeGame();
         else if (state === "CALIBRATE") endCalibration();
         else if (state === "START") {
-          if (nav.idx >= 0 && nav.idx < items.length) activateNav(items[nav.idx]);
+          if (intro) introStep(1);
+          else if (nav.idx >= 0 && nav.idx < items.length) activateNav(items[nav.idx]);
           else if (net.connected) setReady();
           else startRun();
         }
@@ -1170,7 +1301,7 @@ export function startGame() {
     const p = Math.min(1, ctrlHold / holdNeed(ctrlSeen));
     const label = ctrlSeen === "palm" ? (state === "CALIBRATE" ? (calib && calib.phase === "results" ? ":palm: redo…" : ":palm: cancelling…") : ":palm: pausing…")
       : state === "PAUSED" ? ":thumb: resuming…" : state === "CALIBRATE" ? ":thumb: done…"
-      : state === "START" ? (nav.idx >= 0 ? ":thumb: pressing…" : net.connected ? ":thumb: ready…" : ":thumb: starting…") : net.connected ? ":thumb: rematch…" : ":thumb: restarting…";
+      : state === "START" ? (intro ? ":thumb: next…" : nav.idx >= 0 ? ":thumb: pressing…" : net.connected ? ":thumb: ready…" : ":thumb: starting…") : net.connected ? ":thumb: rematch…" : ":thumb: restarting…";
     const w = 180, x = VW / 2 - w / 2, y = VH - GROUND_H - 78;
     ctx.save();
     ctx.fillStyle = "rgba(0,0,0,0.6)";
@@ -1412,7 +1543,7 @@ export function startGame() {
       lines.forEach((l, i) => ctx.fillText(l, x0 + 14, cy0 + chartH + 34 + i * 18, panelW - 28));
     });
     const ready = calib.t > 90;
-    outlinedText(ready ? "Blink to continue · C to recalibrate" : "…", cx, VH - 16, "bold 15px sans-serif", ready ? "#fff" : "#888");
+    drawRichText(ctx, ready ? ":thumb: Thumbs up / Space to continue  ·  :palm: Palm / C to recalibrate" : "…", cx, VH - 16, { font: "bold 15px sans-serif", color: ready ? "#fff" : "#888" });
   }
 
   // =====================================================================
@@ -1719,8 +1850,8 @@ export function startGame() {
       ctx.globalAlpha = 1;
     };
     ctx.save();
-    pill(B.calib, faces[0].profile ? ":target: Recalibrate" : ":target: Calibrate blinks", "#ffd166", visionStatus === "ready");
-    pill(B.online, net.connected ? ":globe: Leave online race" : ":globe: Online race", "#00f5d4", true);
+    pill(B.calib, faces[0].profile ? ":target: Recalibrate (C)" : ":target: Calibrate blinks (C)", "#ffd166", visionStatus === "ready");
+    pill(B.online, net.connected ? ":globe: Leave online race (O)" : ":globe: Online race (O)", "#00f5d4", true);
     ctx.restore();
     if (faces[0].profile && !net.connected) outlinedText(`:check: Personal blink profile on (threshold ${faces[0].profile.thr.toFixed(2)})`, VW / 2, 246, "bold 12px sans-serif", "#ffd166");
   }
@@ -1738,9 +1869,29 @@ export function startGame() {
   // ---------- Fallback & Mode Controls ----------
   window.addEventListener("keydown", e => {
     if (e.target && e.target.tagName === "INPUT") return;          // typing a room code
-    if (e.code === "Escape") { hideLobby(); if (state === "CALIBRATE") endCalibration(); return; }
+    if (state === "START" && intro) {                               // how-to-play cards
+      if (e.code === "Escape") { endIntro(); return; }
+      if (e.code === "ArrowLeft") { introStep(-1); return; }
+      if (e.code === "Space" || e.code === "Enter" || e.code === "ArrowRight") { e.preventDefault(); introStep(1); return; }
+    }
+    if (e.code === "Escape") {
+      hideLobby();
+      if (state === "CALIBRATE") endCalibration();
+      if (state === "START" && omenu) { if (omenu.mode === "waiting") leaveRoom(true); if (omenu.mode === "menu") closeOnlineMenu(); else openOnlineMenu(); }
+      return;
+    }
     if (lobby.open) return;                                         // keys belong to the online-race window
+    if (state === "START" && omenu && omenu.mode === "code") {      // typing the code: F O V W P T, Backspace
+      const L = e.key.toUpperCase();
+      if (SIGNS[L]) { codeEntryAdd(SIGNS[L].id); return; }
+      if (e.code === "Backspace") { if (omenu.entry.seq.length) omenu.entry.seq.pop(); else openOnlineMenu(); return; }
+      return;
+    }
+    if (state === "START" && (e.code === "ArrowLeft" || e.code === "ArrowRight")) { e.preventDefault(); navMove(e.code === "ArrowRight" ? 1 : -1); return; }
+    if (state === "START" && e.code === "Enter" && nav.idx >= 0 && nav.idx < navItems().length) { e.preventDefault(); activateNav(navItems()[nav.idx]); return; }
+    if (state === "START" && omenu) return;                         // Space etc. don't start a run under the menu
     if (e.code === "KeyC" && (state === "START" || state === "GAMEOVER" || (state === "CALIBRATE" && calib && calib.phase === "results"))) { state = state === "CALIBRATE" ? "START" : state; startCalibration(); return; }
+    if (e.code === "Space" && state === "CALIBRATE") { e.preventDefault(); if (calib && calib.phase === "results" && calib.t > 30) endCalibration(); return; }
     if (e.code === "KeyO" && (state === "START" || state === "GAMEOVER")) { if (net.connected) leaveRoom(); else showLobby(); return; }
     // Without a camera there are no faces to count, so 1/2 pick the mode by hand
     if (visionStatus !== "ready" && state === "START") {
@@ -1751,7 +1902,7 @@ export function startGame() {
     if (e.code === "KeyP") { if (state === "PLAYING") pauseGame(); else if (state === "PAUSED") resumeGame(); }
     if (e.code === "ArrowUp" || e.code === "Enter") {
       e.preventDefault();
-      if (!e.repeat) flap(playerMode === 2 ? 1 : 0);
+      if (!e.repeat) flap(playerMode === 2 ? 1 : 0, "key");
     }
     if (e.code === "KeyM") triggerSmile(0);
     if (e.code === "KeyN") Sound.toggleMute();
@@ -1778,6 +1929,19 @@ export function startGame() {
     if (cy > VH - GROUND_H && cx < 46) { Sound.toggleMute(); return; }
     if (cy > VH - GROUND_H && cx < 82 && canFullscreen) { toggleFullscreen(); Sound.fx.uiClick(); return; }
 
+    if (state === "START" && intro) { introStep(1); return; }
+    if (state === "START" && omenu) {
+      const items = navItems();
+      const i = omenuRects(items).findIndex(r => hit(r, cx, cy));
+      if (i >= 0) { activateNav(items[i]); return; }
+      if (omenu.mode === "code") {
+        const k = signPaletteRects().findIndex(r => hit(r, cx, cy));
+        if (k >= 0) { codeEntryAdd(PALETTE[k]); return; }
+      }
+      const P = omenuBox();
+      if (!hit(P, cx, cy)) { if (omenu.mode === "waiting") leaveRoom(true); closeOnlineMenu(); }
+      return;
+    }
     if (state === "START") {
       const B = startButtons();
       if (hit(B.calib, cx, cy)) { startCalibration(); return; }
@@ -1788,9 +1952,9 @@ export function startGame() {
     if (state === "GAMEOVER") { restartRun(); return; }
     if (state === "PAUSED") { resumeGame(); return; }
     if (playerMode === 2 && state === "PLAYING") {
-      flap(cx < VW / 2 ? 0 : 1);
+      flap(cx < VW / 2 ? 0 : 1, "click");
     } else {
-      flap(0);
+      flap(0, "click");
     }
   });
 
@@ -1844,7 +2008,7 @@ export function startGame() {
 
       f.ear = (getEAR(item.lm, LEFT_EYE) + getEAR(item.lm, RIGHT_EYE)) / 2;
       if (state === "CALIBRATE") calibSample(pIdx, f.ear);
-      if (detectBlink(f) && (state !== "START" || handsFailed)) flap(pIdx);   // :thumb: starts a run; a blink is a reflex
+      if (detectBlink(f)) flap(pIdx, "blink");
 
       if (item.blendshapes.length) {
         const get = name => {
@@ -1964,6 +2128,7 @@ export function startGame() {
     updateParticles();
     updateFamily();
     updateNet();
+    if (intro) { if (state !== "START" || net.connected) intro = null; else if (++intro.t > INTRO_TICKS) introStep(1); }
     if (nav.idx >= 0 && !omenu && ++nav.idle > NAV_IDLE) nav.idx = -1;
     if (state !== "START" && (omenu || nav.idx >= 0)) { omenu = null; nav.idx = -1; }
     if (state === "CALIBRATE") { updateCalibration(); return; }
@@ -3141,9 +3306,10 @@ export function startGame() {
       drawRichText(ctx, playerMode === 2 ? ":people:  2 PLAYERS · CO-OP" : ":person:  1 PLAYER · SOLO", cx, pillY + 22, { font: "bold 14px sans-serif", color: "#000", outline: false });
 
       if (net.connected) {
-        outlinedText(net.ready ? ":check: Ready! Waiting for your rival…" : (handsFailed ? ":globe: Rival connected: blink when you're ready" : ":globe: Rival connected: :thumb: thumbs up when you're ready"), cx, 360, "bold 20px sans-serif", "#00f5d4");
+        outlinedText(net.ready ? ":check: Ready! Waiting for your rival…" : (handsFailed ? ":globe: Rival connected: blink when you're ready" : ":globe: Rival connected: :thumb: thumbs up (or Space) when ready"), cx, 360, "bold 20px sans-serif", "#00f5d4");
         if (net.rivalReady && !net.ready) outlinedText("Your rival is ready!", cx, 336, "bold 14px sans-serif", "#ffd166");
-      } else outlinedText(handsFailed ? "Blink to start" : visionStatus === "error" ? "Press Space to start" : ":thumb: Thumbs up to start", cx, 360, "bold 22px sans-serif");
+      } else outlinedText(handsFailed ? "Blink or press Space to start" : visionStatus === "error" ? "Press Space to start" : ":thumb: Thumbs up to start", cx, 360, "bold 22px sans-serif");
+      if (!net.connected && !handsFailed && visionStatus !== "error") outlinedText("or press Space / click", cx, 412, "12px sans-serif", "#cde");
       if (playerMode === 2) {
         outlinedText("Left face = P1 (yellow) · Right face = P2 (blue)", cx, 386, "12px sans-serif", "#4cc9f0");
         if (visionStatus === "ready") outlinedText(":heartHands: Make a heart with your hands to fall in love", cx, 406, "12px sans-serif", "#ffb3c6");
@@ -3185,10 +3351,10 @@ export function startGame() {
         }
         if (head) outlinedText(head, cx, 375, "900 24px sans-serif", col);
         if (rival && !rival.alive) outlinedText(`You ${score} · ${net.rivalName} ${rival.score}`, cx, 400, "bold 15px sans-serif");
-        const msg = net.ready ? ":check: Ready: waiting for your rival…" : net.rivalReady ? "Rival wants a rematch: :thumb: thumbs up!" : handsFailed ? "Blink for a rematch" : ":thumb: Thumbs up for a rematch";
+        const msg = net.ready ? ":check: Ready: waiting for your rival…" : net.rivalReady ? "Rival wants a rematch: :thumb: thumbs up!" : handsFailed ? "Blink for a rematch" : ":thumb: Thumbs up (or Space) for a rematch";
         if (performance.now() - deathTime >= RESTART_COOLDOWN) outlinedText(msg, cx, 428, "bold 17px sans-serif", net.ready ? "#00f5d4" : "#fff");
       } else if (performance.now() - deathTime >= RESTART_COOLDOWN) {
-        outlinedText(handsFailed ? "Blink to restart" : ":thumb: Thumbs up to restart", cx, 380, "bold 20px sans-serif");
+        outlinedText(handsFailed ? "Blink or press Space to restart" : ":thumb: Thumbs up (or Space) to restart", cx, 380, "bold 20px sans-serif");
       }
       if (lastRank) outlinedText(`:globe: #${lastRank} on the global leaderboard!`, cx, 455, "bold 16px sans-serif", "#ffd166");
     }
@@ -3203,6 +3369,7 @@ export function startGame() {
     if (state === "MP_INTRO") drawMultiplayerIntro();
     drawSoundButton();
     drawNav();
+    if (intro && state === "START") drawIntro();
   }
 
   function drawCountdown() {
