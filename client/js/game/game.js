@@ -251,6 +251,7 @@ export function startGame() {
       const b = birds[targetIdx];
       if (b && b.status === "ALIVE") {
         b.vy = FLAP_STRENGTH;
+        if (net.racing) netSend({ type: "fl", y: Math.round(b.y * 10) / 10, vy: FLAP_STRENGTH, dist: Math.round(localDist), tk: raceTick });
         Sound.fx.flap(targetIdx);
       }
     } else if (state === "GAMEOVER") {
@@ -883,7 +884,7 @@ export function startGame() {
     handsSeen = list ? list.length : 0;
     gestureNow = ctrl;
     const useful = !lobby.open && ((ctrl === "palm" && state === "PLAYING" && !net.racing) ||
-                   (ctrl === "thumbsUp" && (state === "GAMEOVER" || state === "PAUSED" || (state === "START" && net.connected && !net.ready))));
+                   (ctrl === "thumbsUp" && ((state === "GAMEOVER" && !(net.connected && net.ready)) || state === "PAUSED" || (state === "START" && net.connected && !net.ready))));
     if (ctrlCooldown > 0) ctrlCooldown--;
     if (useful && ctrlCooldown === 0) {
       if (ctrl !== ctrlSeen) ctrlHold = 0;
@@ -1182,7 +1183,7 @@ export function startGame() {
   // updates so network lag doesn't show.
   // =====================================================================
   const net = { transport: null, via: "", connected: false, ping: 0, racing: false, ready: false, rivalReady: false, kind: "", note: "", myDead: false, result: null, rivalName: "" };
-  let rival = null, localDist = 0, pingTimer = null;
+  let rival = null, localDist = 0, pingTimer = null, raceTick = 0;   // raceTick: ticks since this race's countdown, same clock on both devices
   let pipeRng = Math.random;
   const netSend = m => { try { if (net.transport) net.transport.send(m); } catch (e) {} };
   const chooseVia = () => (lobby.sameComputer() ? "local" : hasServer() ? "server" : "p2p");
@@ -1220,7 +1221,8 @@ export function startGame() {
       case "pong": { const rtt = performance.now() - m.t; net.ping = net.ping ? net.ping * 0.7 + rtt * 0.3 : rtt; break; }
       case "rivalReady": net.rivalReady = true; break;
       case "start": scheduleRace(m.seed, m.delay - net.ping / 2); break;
-      case "st": updateRival(m); break;
+      case "st": updateRival(m, false); break;
+      case "fl": updateRival(m, true); break;
       case "dead": if (rival) { rival.alive = false; rival.score = m.score; } break;
       case "result":
         net.result = m;
@@ -1285,44 +1287,68 @@ export function startGame() {
     seedPipes();
     net.racing = true; net.myDead = false;
     localDist = 0;
-    rival = { y: 245, vy: 0, at: performance.now(), renderY: 245, alive: true, score: 0, dist: 0, monster: false };
+    raceTick = 0;
+    rival = { y: 245, vy: 0, renderY: 245, dist: 0, sp: pipeSpeed, offY: 0, offX: 0, flapT: 0, alive: true, score: 0, monster: false };
     birds.forEach(b => { b.vy = 0; });
     state = "COUNTDOWN";
     countdownTimer = 0;
     Sound.fx.countBeep(false);
   }
 
-  function updateRival(m) {
-    if (!rival) rival = { renderY: m.y, alive: true };
-    Object.assign(rival, { y: m.y, vy: m.vy, score: m.score, dist: m.dist, monster: m.monster, at: performance.now() });
-    if (!m.alive) rival.alive = false;
+  // ---- rival bird: client-side simulation ("spoofing") ----
+  // Updates arrive ~15x/sec with jitter, so instead of chasing them we run the rival's
+  // bird locally with the same physics every tick. Each update is moved forward by the
+  // one-way network delay (it describes the bird ~ping/2 ago), becomes the new simulated
+  // state, and the difference from what's on screen is blended out over a few frames.
+  // Flaps are sent the instant they happen, so the copy flaps in step instead of late.
+  const RIVAL_BLEND = 0.86;                                  // per tick: how fast a correction fades
+  function rivalStep(r) {
+    r.vy = Math.min(r.vy + GRAVITY, MAX_FALL);
+    r.y = Math.max(10, Math.min(VH - GROUND_H - 15, r.y + r.vy));
+    r.dist += r.sp;
+  }
+  function updateRival(m, isFlap) {
+    if (!rival) rival = { y: m.y, vy: m.vy, dist: m.dist, sp: pipeSpeed, offY: 0, offX: 0, alive: true, score: 0, monster: false };
+    if (!isFlap) {
+      Object.assign(rival, { score: m.score, monster: m.monster });
+      if (m.sp) rival.sp = m.sp;
+      if (!m.alive) rival.alive = false;
+    }
+    const shownY = rival.y + rival.offY, shownX = rival.dist + rival.offX;
+    const t = { y: m.y, vy: m.vy, dist: m.dist, sp: rival.sp };
+    // ticks the message spent in flight: exact from the race clock both devices share
+    // (falls back to half the ping if a message carries no tick)
+    const lead = Math.max(0, Math.min(30, m.tk ? raceTick - m.tk : Math.round((net.ping / 2) / STEP)));
+    if (state === "PLAYING" || state === "GAMEOVER") for (let k = 0; k < lead; k++) rivalStep(t);
+    rival.y = t.y; rival.vy = t.vy; rival.dist = t.dist;
+    // keep what's on screen where it was and fade the difference out; snap only if wildly off
+    rival.offY = Math.abs(shownY - t.y) < 80 ? shownY - t.y : 0;
+    rival.offX = Math.abs(shownX - t.dist) < 120 ? shownX - t.dist : 0;
+    rival.flapT = isFlap ? 8 : rival.flapT;
   }
 
-  // Every tick: send my bird ~15x/sec, and dead-reckon the rival forward from its last report
+  // Every tick: send my bird ~15x/sec, and advance the rival's simulated bird
   function updateNet() {
     if (!net.connected) return;
+    if (net.racing) raceTick++;
     if (net.racing && tick % 4 === 0 && birds[0]) {
       const b = birds[0];
-      netSend({ type: "st", y: Math.round(b.y * 10) / 10, vy: Math.round(b.vy * 100) / 100, score, dist: Math.round(localDist), monster: isMonster, alive: state !== "GAMEOVER" });
+      netSend({ type: "st", y: Math.round(b.y * 10) / 10, vy: Math.round(b.vy * 100) / 100, score, dist: Math.round(localDist), sp: pipeSpeed, tk: raceTick, monster: isMonster, alive: state !== "GAMEOVER" });
     }
     if (rival) {
-      if (rival.alive) {
-        const steps = Math.min(12, Math.floor((performance.now() - rival.at) / STEP));
-        let y = rival.y, v = rival.vy;
-        if (state === "PLAYING") for (let k = 0; k < steps; k++) { v = Math.min(v + GRAVITY, MAX_FALL); y += v; }
-        y = Math.max(10, Math.min(VH - GROUND_H - 15, y));
-        rival.renderY += (y - rival.renderY) * 0.4;
-      } else {
-        rival.renderY = Math.min(VH - GROUND_H - 15, rival.renderY + 6);
-      }
+      if (rival.alive && (state === "PLAYING" || state === "GAMEOVER")) rivalStep(rival);
+      else if (!rival.alive) { rival.vy = Math.min(rival.vy + GRAVITY, MAX_FALL); rival.y = Math.min(VH - GROUND_H - 15, rival.y + rival.vy); }
+      rival.offY *= RIVAL_BLEND; rival.offX *= RIVAL_BLEND;
+      if (rival.flapT > 0) rival.flapT--;
+      rival.renderY = rival.y + rival.offY;
     }
   }
 
   function drawRival() {
     if (!net.racing || !rival || !birds[0]) return;
     const me = birds[0];
-    const ahead = (rival.dist || 0) - localDist;
-    const x = me.x - 22 + Math.max(-(me.x - 47), Math.min(VW - me.x - 38, ahead));   // a little behind you when level, so both stay visible
+    const ahead = (rival.dist + rival.offX) - localDist;
+    const x = me.x - 22 + Math.max(-(me.x - 70), Math.min(VW - me.x - 50, ahead));   // a little behind you when level, so both stay visible
     const y = rival.renderY;
     ctx.save();
     ctx.globalAlpha = rival.alive ? 0.72 : 0.4;
@@ -1336,7 +1362,7 @@ export function startGame() {
     ctx.strokeStyle = rival.monster ? "#00f5d4" : "#000";
     ctx.beginPath(); ctx.arc(0, 0, 15, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.fillStyle = "#4361ee";
-    ctx.beginPath(); ctx.ellipse(-5, rival.vy < -2 ? -3 : 3, 8, 5, 0.3, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(-5, rival.flapT > 0 || rival.vy < -2 ? -3 : 3, 8, 5, 0.3, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(6, -5, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     if (rival.alive) { ctx.fillStyle = "#000"; ctx.beginPath(); ctx.arc(7.5, -4, 2.2, 0, Math.PI * 2); ctx.fill(); }
     else { ctx.beginPath(); ctx.moveTo(3.5, -7.5); ctx.lineTo(8.5, -2.5); ctx.moveTo(8.5, -7.5); ctx.lineTo(3.5, -2.5); ctx.stroke(); }

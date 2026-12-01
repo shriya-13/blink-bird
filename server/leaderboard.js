@@ -66,3 +66,4 @@ export async function createLeaderboard(file) {
 //waiting for your rival text shows up and after both do thumbs up they just continue showing 'waiting for your rival' text
 //online multiplayer doesnt show the second bird
 //create gestures for every single button in the game, we're going for the no keyboard no mouse track. this includes the online race button, calibrate button. create a navigation track that operates on swiping fingers in the air if needed, only for the homescreen buttons.
+//the second bird is jittery and laggy in online race, render for smoothness (add spoofing)

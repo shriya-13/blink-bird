@@ -122,3 +122,40 @@ test("protocol helpers", () => {
   assert.equal(clampScore("12.9"), 12);
   assert.equal(clampScore("nope"), 0);
 });
+
+test("rematch: a 'ready' from a player who crashed first is remembered", () => {
+  const { ref, inbox, last } = setup();
+  ref.add("a", "A"); ref.add("b", "B");
+  ref.handle("a", { type: "ready" }); ref.handle("b", { type: "ready" });
+  ref.handle("a", { type: "dead", score: 3 });
+  ref.handle("a", { type: "ready" });                       // thumbs up while B is still flying
+  assert.ok(last("b", "rivalReady"));
+  ref.handle("b", { type: "ready" });                       // B is still alive: ignored
+  ref.handle("b", { type: "dead", score: 6 });
+  assert.equal(inbox.a.filter(m => m.type === "start").length, 1);   // no rematch yet: B hasn't asked
+  ref.handle("b", { type: "ready" });
+  assert.equal(inbox.a.filter(m => m.type === "start").length, 2);
+  assert.equal(inbox.b.filter(m => m.type === "start").length, 2);
+});
+
+test("rematch starts straight away if both asked before the race was decided", () => {
+  const { ref, inbox } = setup();
+  ref.add("a", "A"); ref.add("b", "B");
+  ref.handle("a", { type: "ready" }); ref.handle("b", { type: "ready" });
+  ref.handle("a", { type: "dead", score: 1 }); ref.handle("a", { type: "ready" });
+  ref.handle("b", { type: "dead", score: 2 });
+  const order = inbox.b.map(m => m.type).filter(t => t === "result" || t === "start");
+  assert.deepEqual(order, ["start", "result"]);
+  ref.handle("b", { type: "ready" });
+  assert.equal(inbox.b.filter(m => m.type === "start").length, 2);
+});
+
+test("flaps are relayed during a race only", () => {
+  const { ref, last } = setup();
+  ref.add("a", "A"); ref.add("b", "B");
+  ref.handle("a", { type: "fl", y: 100, vy: -6.8, dist: 5 });
+  assert.equal(last("b", "fl"), undefined);
+  ref.handle("a", { type: "ready" }); ref.handle("b", { type: "ready" });
+  ref.handle("a", { type: "fl", y: "120", vy: -6.8, dist: 40, evil: 1 });
+  assert.deepEqual(last("b", "fl"), { type: "fl", y: 120, vy: -6.8, dist: 40, tk: 0 });
+});

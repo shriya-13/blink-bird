@@ -37,6 +37,7 @@ export function createReferee({ send, onResult, random = Math.random }) {
 
   function finishRace() {
     racing = false;
+    const rematch = players.length === 2 && players.every(q => q.ready);
     const [a, b] = players;
     for (const p of players) {
       const o = other(p.id);
@@ -48,6 +49,8 @@ export function createReferee({ send, onResult, random = Math.random }) {
       });
     }
     if (onResult) onResult(players.map(p => ({ name: p.name, score: p.score })), a.score === b.score ? null : a.score > b.score ? a.name : b.name);
+    // both asked for a rematch while the race was finishing: go again
+    if (rematch) startRace();
   }
 
   return {
@@ -86,10 +89,17 @@ export function createReferee({ send, onResult, random = Math.random }) {
           break;
 
         case "ready":
-          if (players.length < 2 || racing) break;
+          // During a race only a player who has already crashed can ask for a rematch;
+          // it's remembered and the rematch starts as soon as the race is decided.
+          if (players.length < 2 || (racing && !p.dead) || p.ready) break;
           p.ready = true;
           if (o) send(o.id, { type: S2C.RIVAL_READY });
-          if (players.every(q => q.ready)) startRace();
+          if (!racing && players.every(q => q.ready)) startRace();
+          break;
+
+        case "fl":
+          // a flap, relayed the instant it happens so the rival's copy of your bird flaps in step
+          if (o && racing) send(o.id, { type: "fl", y: Number(msg.y) || 0, vy: Number(msg.vy) || 0, dist: Number(msg.dist) || 0, tk: Number(msg.tk) || 0 });
           break;
 
         case "st":
@@ -101,6 +111,8 @@ export function createReferee({ send, onResult, random = Math.random }) {
               vy: Number(msg.vy) || 0,
               score: clampScore(msg.score),
               dist: Number(msg.dist) || 0,
+              sp: Number(msg.sp) || 0,
+              tk: Number(msg.tk) || 0,
               monster: !!msg.monster,
               alive: msg.alive !== false
             });
