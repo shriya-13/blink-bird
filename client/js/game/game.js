@@ -440,17 +440,16 @@ export function startGame() {
   // ---------- Life stages: every few pillars each bird's life moves on ----------
   // Solo: a love story. Co-op: two buddies who each raise chicks and grow old together
   // (romance in co-op only happens if the players make a heart with their hands).
-  const SOLO_SEQ = ["lover", "wedding", "eggs", "hatch", "lessons", "shades", "old", "grand"];
-  const COOP_SEQ = ["eggs", "hatch", "lessons", "shades", "old", "grand"];
-  const SOLO_AT = [7, 10, 12, 16, 20, 25, 30, 35];
-  const COOP_AT = [12, 16, 20, 25, 30, 35];
-  const MAX_GRAND = 5;                // up to 6 grandchicks
+  const SOLO_SEQ = ["lover", "wedding", "eggs", "hatch", "lessons", "shades", "old"];
+  const COOP_SEQ = ["eggs", "hatch", "lessons", "shades", "old"];
+  const SOLO_AT = [7, 10, 12, 16, 20, 25, 30];
+  const COOP_AT = [12, 16, 20, 25, 30];
   const ELDER_GAP_BONUS = 14;         // old & wise: wider gaps
   const TOAST_TICKS = 170;
   const ICON = { lover: "💕", wedding: "💍", eggs: "🥚", hatch: "🐣", lessons: "🪽", shades: "😎", old: "👓", grand: "👶" };
 
   const seqFor = () => (playerMode === 2 ? COOP_SEQ : SOLO_SEQ);
-  const maxStage = () => seqFor().length - 1 + MAX_GRAND;
+  const maxStage = () => seqFor().length;          // life stops at old age (no grandkids)
   function itemsOf(b) {
     const seq = seqFor(), out = [];
     for (let k = 0; k < (b.stage || 0); k++) out.push(seq[Math.min(k, seq.length - 1)]);
@@ -462,7 +461,7 @@ export function startGame() {
   const isOld = b => has(b, "old");
   const nestDrop = b => (eggsShowing(b) ? 16 : 0);      // the egg nest hangs below you
   const anyOld = () => !!(birds && birds.some(isOld));
-  const isLifeMilestone = n => (playerMode === 2 ? COOP_AT : SOLO_AT).includes(n) || (n > 35 && (n - 35) % 5 === 0);
+  const isLifeMilestone = n => (playerMode === 2 ? COOP_AT : SOLO_AT).includes(n);
   const carrier = () => birds.find(b => b.status === "ALIVE") || birds[0];
 
   function resetFamily() {
