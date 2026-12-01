@@ -12,6 +12,7 @@ import { openRace } from "../net/transports.js";
 import { mulberry32 } from "../shared/protocol.js";
 import { detectServer, hasServer, fetchLeaderboard, submitScore } from "../api/leaderboard.js";
 import { createLobby } from "../ui/lobby.js";
+import { drawIcon, drawRichText, measureRich } from "../ui/icons.js";
 
 // COMPLETE GAME STATE, BLINK DEBOUNCE, PHYSICS, PIPES, AND RENDER LOOP BELOW
 export function startGame() {
@@ -52,8 +53,8 @@ export function startGame() {
   // Smile warning (before the cutscene) and smile arming
   const DIALOGUE = [
     { ominous: false, lines: [
-      [ { t: "You're", s: 4 }, { t: "...", s: 12, p: 25 }, { t: " SMILING?!?!", s: 4, p: 35 } ],
-      [ { t: "While I flap for my ", s: 2 }, { t: "LIFE?!", s: 4, p: 40 } ]
+      [ { t: "You're", s: 4 }, { t: "...", s: 12, p: 25 }, { t: " smiling?", s: 4, p: 35, em: true } ],
+      [ { t: "While I flap for my ", s: 2 }, { t: "life?", s: 4, p: 40, em: true } ]
     ]},
     { ominous: true, crashout: true, lines: [          // pure rage, no words
       [ { t: "GRRRR", s: 2 }, { t: "AAAAHHH!!", s: 2, p: 8 } ],
@@ -152,6 +153,7 @@ export function startGame() {
   let countdownTimer = 0;
   let pipeSpeed = PIPE_SPEED, spawnTimer = 1;
   let family, toasts, floaters, visitor;
+  let hitLabels = [];                                // "… took the hit" labels that follow the bird
   let rockTicks = 0;
   let board = null, lastRank = null;          // global leaderboard (see "global leaderboard" below)                                // midlife-crisis rock music countdown   // life stages (see "Life stages" below)
   let birds, pipes, particles, tick, score, deathTime;
@@ -250,7 +252,7 @@ export function startGame() {
         Sound.fx.flap(targetIdx);
       }
     } else if (state === "GAMEOVER") {
-      // Blinking is a reflex, so it no longer restarts: 👍 does (blink only if hand tracking is unavailable)
+      // Blinking is a reflex, so it no longer restarts: :thumb: does (blink only if hand tracking is unavailable)
       if (handsFailed) restartRun();
     }
   }
@@ -266,10 +268,10 @@ export function startGame() {
     Sound.fx.start();
   }
 
-  // ✋ pause / 👍 resume (not in online races: your rival can't pause)
+  // :palm: pause / :thumb: resume (not in online races: your rival can't pause)
   function pauseGame() {
     if (state !== "PLAYING") return;
-    if (net.racing) { toast("⏸ Can't pause an online race", "#ffb3c6"); return; }
+    if (net.racing) { toast(":pause: Can't pause an online race", "#ffb3c6"); return; }
     state = "PAUSED";
     Sound.fx.uiClick();
   }
@@ -387,7 +389,7 @@ export function startGame() {
       // Co-op has no built-in romance: P1 keeps everything after the lover & wedding
       p1.stage = Math.max(0, soloStage - 2);
       syncMembers(p1, !hadLover);
-      if (hadLover) { toast("💔 Your lover saw your new buddy and flew off", "#ff8fab"); Sound.fx.slideAway(); }
+      if (hadLover) { toast(":heartBroken: Your lover saw your new buddy and flew off", "#ff8fab"); Sound.fx.slideAway(); }
       Sound.fx.dropIn();
     }
     // GAMEOVER: the next round simply starts with two birds
@@ -446,7 +448,7 @@ export function startGame() {
   const COOP_AT = [12, 16, 20, 25, 30];
   const ELDER_GAP_BONUS = 14;         // old & wise: wider gaps
   const TOAST_TICKS = 170;
-  const ICON = { lover: "💕", wedding: "💍", eggs: "🥚", hatch: "🐣", lessons: "🪽", shades: "😎", old: "👓", grand: "👶" };
+  const ICON = { lover: ":hearts:", wedding: ":ring:", eggs: ":egg:", hatch: ":hatch:", lessons: ":wing:", shades: ":shades:", old: ":glasses:", grand: ":chick:" };
 
   const seqFor = () => (playerMode === 2 ? COOP_SEQ : SOLO_SEQ);
   const maxStage = () => seqFor().length;          // life stops at old age (no grandkids)
@@ -466,7 +468,7 @@ export function startGame() {
 
   function resetFamily() {
     family = { fled: false, inLove: false };
-    toasts = []; floaters = []; visitor = null;
+    toasts = []; floaters = []; visitor = null; hitLabels = [];
     if (birds) birds.forEach(b => { b.stage = 0; b.members = []; b.trail = []; });
   }
 
@@ -474,26 +476,26 @@ export function startGame() {
 
   function gainText(item, b) {
     switch (item) {
-      case "lover": return family.fled ? "🖤 Finally, someone who gets you!" : "💕 Found a lover!";
-      case "wedding": return "💍 Just married!";
-      case "eggs": return "🥚 Eggs on the way! (the nest sticks out)";
-      case "hatch": return "🐣 The eggs hatched!";
-      case "lessons": return "🪽 Flying lessons!";
-      case "shades": return "😎 Midlife crisis!";
-      case "old": return playerMode === 2 ? "👓 Growing old together, buddies! (wider gaps)" : "👓 Old & wise: wider gaps";
-      default: return grandCount(b) === 2 ? "👶 Grandkids!" : "👶 Another grandchick!";
+      case "lover": return family.fled ? ":heartDark: Finally, someone who gets you!" : ":hearts: Found a lover!";
+      case "wedding": return ":ring: Just married!";
+      case "eggs": return ":egg: Eggs on the way! (the nest sticks out)";
+      case "hatch": return ":hatch: The eggs hatched!";
+      case "lessons": return ":wing: Flying lessons!";
+      case "shades": return ":shades: Midlife crisis!";
+      case "old": return playerMode === 2 ? ":glasses: Growing old together, buddies! (wider gaps)" : ":glasses: Old & wise: wider gaps";
+      default: return grandCount(b) === 2 ? ":chick: Grandkids!" : ":chick: Another grandchick!";
     }
   }
   function lossOf(item) {
     return {
-      lover: ["💔", "💔 Your lover took the hit!"],
-      wedding: ["💍", "💍 The marriage took the hit! (amicable divorce)"],
-      eggs: ["🍳", "🍳 The eggs took the hit!"],
-      hatch: ["🥚", "🥚 The chicks hid back in their eggs!"],
-      lessons: ["🪶", "🪶 Flying lessons cancelled!"],
-      shades: ["😎", "😎 The shades took the hit!"],
-      old: ["👓", "👓 Lost the reading glasses!"],
-      grand: ["🐥", "🐥 A grandchick took the hit!"]
+      lover: ["heartBroken", "Lover took the hit"],
+      wedding: ["ring", "Marriage took the hit"],
+      eggs: ["friedEgg", "Eggs took the hit"],
+      hatch: ["egg", "Chicks went back in their eggs"],
+      lessons: ["feather", "Flying lessons cancelled"],
+      shades: ["shades", "Shades took the hit"],
+      old: ["glasses", "Glasses took the hit"],
+      grand: ["chick", "A grandchick took the hit"]
     }[item];
   }
 
@@ -517,7 +519,7 @@ export function startGame() {
         flap: Math.random() * 6
       });
     }
-    if (!quiet) pool.forEach(m => floaters.push({ text: m.kind === "lover" ? "💔" : "🐥", x: m.x, y: m.y, vx: -1, vy: -2.4, life: 60, size: 20 }));
+    if (!quiet) pool.forEach(m => floaters.push({ text: m.kind === "lover" ? ":heartBroken:" : ":chick:", x: m.x, y: m.y, vx: -1, vy: -2.4, life: 60, size: 20 }));
     b.members = next;
   }
 
@@ -527,7 +529,7 @@ export function startGame() {
     if (playerMode === 1 && isMonster && !birds[0].stage && !family.fled) {
       family.fled = true;
       visitor = { x: VW + 30, y: c.y - 70, t: 0 };
-      toast(`Pillar ${score} · 💔 One look at the horns and they flew off`, "#ff8fab");
+      toast(`Pillar ${score} · :heartBroken: One look at the horns and they flew off`, "#ff8fab");
       Sound.fx.flee();
       return;
     }
@@ -538,7 +540,7 @@ export function startGame() {
       const item = itemsOf(b)[b.stage - 1];
       gained.push([b, item]);
       syncMembers(b);
-      if (item === "lover") for (let i = 0; i < 6; i++) floaters.push({ text: isMonster ? "🖤" : "💕", x: b.x + (Math.random() - 0.5) * 60, y: b.y, vx: (Math.random() - 0.5) * 1.5, vy: -1.5 - Math.random(), life: 70, size: 16 });
+      if (item === "lover") for (let i = 0; i < 6; i++) floaters.push({ text: isMonster ? ":heartDark:" : ":hearts:", x: b.x + (Math.random() - 0.5) * 60, y: b.y, vx: (Math.random() - 0.5) * 1.5, vy: -1.5 - Math.random(), life: 70, size: 16 });
       if (item === "wedding") spawnDebris(b.x, b.y - 20, 34, ["#ff8fab", "#ffd166", "#06d6a0", "#4cc9f0", "#ffffff"]);
       if (item === "hatch") spawnDebris(b.x, b.y + b.r + 12, 16, ["#fff4dc", "#f1e3c6", "#ffe066"]);
     });
@@ -559,9 +561,10 @@ export function startGame() {
     const b = birds[idx];
     const item = itemsOf(b)[b.stage - 1];
     b.stage--;
-    const [emoji, text] = lossOf(item);
-    toast(playerMode === 2 ? `${b.name}: ${text}` : text, "#ffb3c6");
-    floaters.push({ text: emoji, x: b.x, y: b.y - 10, vx: -1.4, vy: -2.6, life: 75, size: 30 });
+    const [icon, text] = lossOf(item);
+    hitLabels = hitLabels.filter(h => h.bird !== b);         // one label per bird
+    hitLabels.push({ bird: b, icon, text, left: b.stage, t: 0 });
+    floaters.push({ text: `:${icon}:`, x: b.x, y: b.y - 10, vx: -1.4, vy: -2.6, life: 75, size: 26 });
     spawnDebris(b.x, b.y, 22, ["#ff8fab", "#ffffff", "#ffd6e0", b.color]);
     syncMembers(b, true);
     // survive: glide into the nearest gap, briefly invulnerable
@@ -579,13 +582,13 @@ export function startGame() {
   function fallInLove(kind) {
     if (playerMode !== 2 || family.inLove) return;
     family.inLove = true;
-    const label = { hand: "Hand heart", finger: "Finger heart 🫰", palm: "Palm heart" }[kind] || "Heart";
-    toast(`🫶 ${label} spotted! P1 + P2 fell in love!`, "#ff8fab");
+    const label = { hand: "Hand heart", finger: "Finger heart :heartHands:", palm: "Palm heart" }[kind] || "Heart";
+    toast(`:heartHands: ${label} spotted! P1 + P2 fell in love!`, "#ff8fab");
     Sound.fx.love();
     setTimeout(() => Sound.fx.bells(), 450);
     const mx = (birds[0].x + (birds[1] ? birds[1].x : birds[0].x)) / 2;
     const my = (birds[0].y + (birds[1] ? birds[1].y : birds[0].y)) / 2;
-    for (let i = 0; i < 12; i++) floaters.push({ text: isMonster ? "🖤" : "💕", x: mx + (Math.random() - 0.5) * 80, y: my, vx: (Math.random() - 0.5) * 2, vy: -1.2 - Math.random() * 1.5, life: 80, size: 14 + Math.random() * 8 });
+    for (let i = 0; i < 12; i++) floaters.push({ text: isMonster ? ":heartDark:" : ":hearts:", x: mx + (Math.random() - 0.5) * 80, y: my, vx: (Math.random() - 0.5) * 2, vy: -1.2 - Math.random() * 1.5, life: 80, size: 14 + Math.random() * 8 });
     spawnDebris(mx, my, 24, ["#ff8fab", "#ffd6e0", "#ffffff", "#ff5c8a"]);
   }
 
@@ -612,12 +615,14 @@ export function startGame() {
     if (state === "PLAYING" && tick % 150 === 75 && Math.random() < 0.6 && birds.some(b => has(b, "hatch"))) Sound.fx.chirpAmbient();
     if (state === "PLAYING" && tick % 45 === 0) {
       const lover = playerMode === 1 && (birds[0].members || []).find(m => m.kind === "lover");
-      if (lover) floaters.push({ text: isMonster ? "🖤" : "❤", x: lover.x, y: lover.y - 12, vx: 0, vy: -0.8, life: 50, size: 13 });
-      else if (playerMode === 2 && family.inLove && birds[1]) floaters.push({ text: isMonster ? "🖤" : "❤", x: (birds[0].x + birds[1].x) / 2, y: (birds[0].y + birds[1].y) / 2 - 10, vx: 0, vy: -0.8, life: 50, size: 13 });
+      if (lover) floaters.push({ text: isMonster ? ":heartDark:" : ":heart:", x: lover.x, y: lover.y - 12, vx: 0, vy: -0.8, life: 50, size: 13 });
+      else if (playerMode === 2 && family.inLove && birds[1]) floaters.push({ text: isMonster ? ":heartDark:" : ":heart:", x: (birds[0].x + birds[1].x) / 2, y: (birds[0].y + birds[1].y) / 2 - 10, vx: 0, vy: -0.8, life: 50, size: 13 });
     }
     floaters.forEach(f => { f.x += f.vx; f.y += f.vy; f.vy += 0.02; f.life--; });
     floaters = floaters.filter(f => f.life > 0);
     toasts.forEach(t => t.t++);
+    hitLabels.forEach(h => h.t++);
+    hitLabels = hitLabels.filter(h => h.t < HIT_TICKS);
     toasts = toasts.filter(t => t.t < TOAST_TICKS);
     if (visitor) {
       const c = carrier();
@@ -755,7 +760,9 @@ export function startGame() {
     floaters.forEach(f => {
       ctx.globalAlpha = Math.min(1, f.life / 25);
       ctx.font = `${f.size}px sans-serif`;
-      ctx.fillText(f.text, f.x, f.y);
+      const m = /^:([a-zA-Z]+):$/.exec(f.text);
+      if (m) drawIcon(ctx, m[1], f.x, f.y - f.size * 0.35, f.size);
+      else ctx.fillText(f.text, f.x, f.y);
     });
     ctx.restore();
   }
@@ -777,14 +784,56 @@ export function startGame() {
       if (!items.length) { ctx.globalAlpha = 0.6; ctx.fillStyle = "#fff"; ctx.font = "11px sans-serif"; ctx.fillText("no extra lives yet", x, y); ctx.globalAlpha = 1; }
       items.forEach((it, i) => {
         ctx.globalAlpha = i === items.length - 1 ? 0.75 + 0.25 * Math.sin(performance.now() / 200) : 1;
-        ctx.fillText(ICON[it], x, y + 1);
+        drawIcon(ctx, ICON[it].slice(1, -1), x + 8, y - 4, 17);
         x += 21;
       });
       ctx.globalAlpha = 1;
       y += 24;
     });
-    if (playerMode === 2 && family.inLove) { ctx.font = "14px sans-serif"; ctx.fillText("💕 in love", 14, y + 2); }
+    if (playerMode === 2 && family.inLove) drawRichText(ctx, ":hearts: in love", 14, y + 2, { font: "bold 13px sans-serif", align: "left" });
     ctx.restore();
+  }
+
+  // "Lover took the hit · 3 lives left", in a small card just under the bird that crashed
+  const HIT_TICKS = 150;
+  function drawHitLabels() {
+    const placed = [];                                   // co-op: stack cards instead of overlapping
+    hitLabels.forEach(h => {
+      const b = h.bird;
+      const a = Math.min(1, h.t / 8, (HIT_TICKS - h.t) / 20);
+      const sub = h.left > 0 ? `${h.left} ${h.left === 1 ? "life" : "lives"} left` : "last life!";
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.font = "600 13px sans-serif";
+      const tw = ctx.measureText(h.text).width;
+      ctx.font = "600 11px sans-serif";
+      const sw = ctx.measureText(sub).width;
+      const w = 30 + tw + 12 + sw + 14, hgt = 26;
+      ctx.lineJoin = "round";
+      const x = Math.max(8, Math.min(VW - w - 8, b.x - w / 2));
+      const floor = VH - GROUND_H - hgt - 6;
+      let y = Math.min(floor, b.y + b.r + 16 + (1 - Math.min(1, h.t / 10)) * 6);
+      const hits = r => x < r.x + r.w && x + w > r.x && y < r.y + r.h + 6 && y + hgt + 6 > r.y;
+      for (let guard = 0; guard < 4 && placed.some(hits); guard++) {
+        const r = placed.find(hits);
+        y = r.y + r.h + 6 <= floor ? r.y + r.h + 6 : r.y - hgt - 6;
+      }
+      placed.push({ x, y, w, h: hgt });
+      ctx.fillStyle = "rgba(14,20,36,0.88)";
+      ctx.strokeStyle = "rgba(255,255,255,0.22)";
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.roundRect(x, y, w, hgt, 8); ctx.fill(); ctx.stroke();
+      // accent bar: the player's colour in co-op so you can tell whose card it is
+      ctx.fillStyle = playerMode === 2 ? b.color : (h.left > 0 ? "#ff8fab" : "#ff5c8a");
+      ctx.beginPath(); ctx.roundRect(x, y, 3, hgt, [8, 0, 0, 8]); ctx.fill();
+      drawIcon(ctx, h.icon, x + 17, y + hgt / 2, 15);
+      ctx.textAlign = "left"; ctx.textBaseline = "middle";
+      ctx.fillStyle = "#f2f5fa"; ctx.font = "600 13px sans-serif";
+      ctx.fillText(h.text, x + 30, y + hgt / 2 + 0.5);
+      ctx.fillStyle = h.left > 0 ? "#9fb0c8" : "#ff8fab"; ctx.font = "600 11px sans-serif";
+      ctx.fillText(sub, x + 30 + tw + 12, y + hgt / 2 + 0.5);
+      ctx.restore();
+    });
   }
 
   function drawToasts() {
@@ -796,13 +845,12 @@ export function startGame() {
       ctx.globalAlpha = a;
       ctx.translate(VW / 2, y);
       ctx.font = "bold 16px sans-serif";
-      const w = ctx.measureText(t.text).width + 30;
+      const w = measureRich(ctx, t.text, "bold 16px sans-serif") + 30;
       const fit = Math.min(1, (VW - 20) / w);            // shrink long co-op messages on narrow screens
       ctx.scale(pop * fit, pop * fit);
       ctx.fillStyle = "rgba(0,0,0,0.55)";
       ctx.beginPath(); ctx.roundRect(-w / 2, -20, w, 30, 15); ctx.fill();
-      ctx.fillStyle = t.color; ctx.textAlign = "center";
-      ctx.fillText(t.text, 0, 0);
+      drawRichText(ctx, t.text, 0, 0, { font: "bold 16px sans-serif", color: t.color, outline: false });
       ctx.restore();
     });
   }
@@ -812,7 +860,7 @@ export function startGame() {
   let hands = null, handsLoading = false, handsFailed = false, handFrame = 0, heartHold = 0, heartSeen = "";
   let ctrlHold = 0, ctrlSeen = "", ctrlCooldown = 0;
   let handsSeen = 0, gestureNow = "";            // live readout under the camera box
-  const CTRL_HOLD = 6;                           // ~0.4s of holding a 👍 / ✋ before it counts
+  const CTRL_HOLD = 6;                           // ~0.4s of holding a :thumb: / :palm: before it counts
   const HEART_HOLD = 8;                          // detections in a row (~0.5s) before it counts
   async function loadHands() {
     if (hands || handsLoading) return;
@@ -827,7 +875,7 @@ export function startGame() {
     const res = hands.detectForVideo(video, performance.now());
     const list = res && res.landmarks && res.landmarks.length ? res.landmarks : null;
 
-    // 👍 / ✋ controls: what each one does depends on the screen you're on
+    // :thumb: / :palm: controls: what each one does depends on the screen you're on
     const ctrl = list ? controlGesture(list) : "";
     handsSeen = list ? list.length : 0;
     gestureNow = ctrl;
@@ -846,7 +894,7 @@ export function startGame() {
       }
     } else ctrlHold = Math.max(0, ctrlHold - 1);
 
-    // 🫶 heart gestures: co-op only, until they fall in love
+    // :heartHands: heart gestures: co-op only, until they fall in love
     if (playerMode !== 2 || family.inLove || !(state === "PLAYING" || state === "START" || state === "COUNTDOWN")) { heartHold = 0; return; }
     const kind = list ? heartGesture(list) : "";
     if (kind) { heartHold++; heartSeen = kind; Sound.fx.heartTick(heartHold / HEART_HOLD); }
@@ -858,25 +906,25 @@ export function startGame() {
   function drawHandStatus() {
     if (visionStatus !== "ready" || state === "CALIBRATE" || state === "MP_INTRO") return;
     const camW = playerMode === 2 ? 136 : 120, x = VW - 10 - camW / 2, y = 10 + 90 + (playerMode === 2 ? 34 : 16);
-    const txt = handsFailed ? "✋ hand tracking unavailable"
-      : !hands ? "✋ loading hand tracking…"
-      : handsSeen === 0 ? "✋ no hand in view"
-      : gestureNow === "palm" ? "✋ open palm"
-      : gestureNow === "thumbsUp" ? "👍 thumbs up"
-      : `✋ ${handsSeen} hand${handsSeen > 1 ? "s" : ""} seen`;
+    const txt = handsFailed ? ":palm: hand tracking unavailable"
+      : !hands ? ":palm: loading hand tracking…"
+      : handsSeen === 0 ? ":palm: no hand in view"
+      : gestureNow === "palm" ? ":palm: open palm"
+      : gestureNow === "thumbsUp" ? ":thumb: thumbs up"
+      : `:palm: ${handsSeen} hand${handsSeen > 1 ? "s" : ""} seen`;
     ctx.save();
     ctx.font = "bold 11px sans-serif"; ctx.textAlign = "center";
     ctx.lineWidth = 3; ctx.lineJoin = "round"; ctx.strokeStyle = "#000";
     ctx.fillStyle = gestureNow ? "#00f5d4" : handsFailed ? "#ff8fab" : "#fff";
-    ctx.strokeText(txt, x, y); ctx.fillText(txt, x, y);
+    drawRichText(ctx, txt, x, y, { font: "bold 11px sans-serif", color: ctx.fillStyle, lineWidth: 3 });
     ctx.restore();
   }
 
-  // Progress while a 👍 / ✋ is being held
+  // Progress while a :thumb: / :palm: is being held
   function drawCtrlMeter() {
     if (ctrlHold <= 0) return;
     const p = Math.min(1, ctrlHold / CTRL_HOLD);
-    const label = ctrlSeen === "palm" ? "✋ pausing…" : state === "PAUSED" ? "👍 resuming…" : "👍 restarting…";
+    const label = ctrlSeen === "palm" ? ":palm: pausing…" : state === "PAUSED" ? ":thumb: resuming…" : ":thumb: restarting…";
     const w = 180, x = VW / 2 - w / 2, y = VH - GROUND_H - 78;
     ctx.save();
     ctx.fillStyle = "rgba(0,0,0,0.6)";
@@ -884,7 +932,7 @@ export function startGame() {
     ctx.fillStyle = "#00f5d4";
     ctx.beginPath(); ctx.roundRect(x + 3, y + 3, (w - 6) * p, 20, 10); ctx.fill();
     ctx.fillStyle = "#fff"; ctx.font = "bold 13px sans-serif"; ctx.textAlign = "center";
-    ctx.fillText(label, VW / 2, y + 18);
+    drawRichText(ctx, label, VW / 2, y + 18, { font: "bold 13px sans-serif", outline: false });
     ctx.restore();
   }
 
@@ -900,14 +948,13 @@ export function startGame() {
       ctx.fillStyle = "#ff5c8a";
       ctx.beginPath(); ctx.roundRect(x + 2, y + 2, (camW - 4) * p, 16, 8); ctx.fill();
       ctx.font = "bold 11px sans-serif"; ctx.textAlign = "center"; ctx.fillStyle = "#fff";
-      ctx.fillText("🫶 hold that heart…", x + camW / 2, y + 14);
+      drawRichText(ctx, ":heartHands: hold that heart…", x + camW / 2, y + 14, { font: "bold 11px sans-serif", outline: false });
       ctx.restore();
     } else if (state === "PLAYING" && tick < 600) {
       ctx.save();
       ctx.font = "bold 11px sans-serif"; ctx.textAlign = "center";
       ctx.lineWidth = 3; ctx.lineJoin = "round"; ctx.strokeStyle = "#000"; ctx.fillStyle = "#ffb3c6";
-      ctx.strokeText("🫶 make a heart to fall in love", x + camW / 2, y + 12);
-      ctx.fillText("🫶 make a heart to fall in love", x + camW / 2, y + 12);
+      drawRichText(ctx, ":heartHands: make a heart to fall in love", x + camW / 2, y + 12, { font: "bold 11px sans-serif", color: "#ffb3c6", lineWidth: 3 });
       ctx.restore();
     }
   }
@@ -996,12 +1043,12 @@ export function startGame() {
     if (calib.phase === "results") { drawCalibResults(); ctx.restore(); return; }
 
     const TEXT = {
-      intro: ["🎯 Blink calibration", "Let's learn how YOUR eyes blink. Takes about 12 seconds."],
-      open: ["👀 Keep your eyes OPEN", "Look at the screen normally"],
-      closePrep: ["😌 Next: close your eyes", "Keep them closed until you hear the beep"],
-      closed: ["😌 Eyes closed…", "wait for the beep"],
-      testPrep: ["🔔 Open your eyes!", `Now blink ${TEST_BLINKS} times, like you're flapping`],
-      test: ["🐦 Blink test", `Blink ${TEST_BLINKS} times, like you're flapping`]
+      intro: [":target: Blink calibration", "Let's learn how YOUR eyes blink. Takes about 12 seconds."],
+      open: [":eye: Keep your eyes OPEN", "Look at the screen normally"],
+      closePrep: [":eyeClosed: Next: close your eyes", "Keep them closed until you hear the beep"],
+      closed: [":eyeClosed: Eyes closed…", "wait for the beep"],
+      testPrep: [":bell: Open your eyes!", `Now blink ${TEST_BLINKS} times, like you're flapping`],
+      test: [":bird: Blink test", `Blink ${TEST_BLINKS} times, like you're flapping`]
     }[calib.phase];
     outlinedText(TEXT[0], cx, H * 0.3, "900 34px sans-serif");
     outlinedText(TEXT[1], cx, H * 0.3 + 36, "16px sans-serif", "#cde");
@@ -1042,7 +1089,7 @@ export function startGame() {
     const entries = Object.entries(calib.results);
     const panelW = Math.min(W - 30, 760), x0 = (W - panelW) / 2;
     const panelH = entries.length > 1 ? 232 : 330;
-    outlinedText("🎯 Your blink profile", cx, 44, "900 26px sans-serif");
+    outlinedText(":target: Your blink profile", cx, 44, "900 26px sans-serif");
     entries.forEach(([slot, r], k) => {
       const top = 62 + k * (panelH + 12);
       ctx.fillStyle = "rgba(255,255,255,0.06)";
@@ -1138,6 +1185,7 @@ export function startGame() {
   async function connectRace(action, code, via = chooseVia()) {
     leaveRoom(true);
     net.via = via;
+    net.host = action === "create";
     lobby.setStatus(action === "create" ? "Opening a room…" : `Joining room ${code}…`);
     try {
       net.transport = await openRace({ via, action, code, name: lobby.getName(), onMessage: onNet, onStatus: (t, bad) => lobby.setStatus(t, bad) });
@@ -1154,6 +1202,8 @@ export function startGame() {
     Object.assign(net, { transport: null, connected: false, racing: false, ready: false, rivalReady: false, ping: 0, myDead: false, result: null });
     rival = null;
     pipeRng = Math.random;
+    if (net.parkedProfile !== undefined) { faces[0].profile = net.parkedProfile; net.parkedProfile = undefined; }
+    stopHiddenDriver();
     if (!quiet) net.note = "Left the online race";
   }
 
@@ -1188,9 +1238,23 @@ export function startGame() {
     net.rivalName = rivalName || "Rival";
     net.note = "";
     lobby.hide();
-    if (playerMode === 2) playerMode = 1;        // online races are 1 bird per device
+    // Online races are 1 bird per device. Two people at one laptop may have tripped
+    // the automatic co-op (and its intro) before the race connected, so undo that.
+    if (playerMode === 2 || state === "MP_INTRO") {
+      playerMode = 1;
+      faces[1].isBlinking = false;
+      createBirds(); resetFamily();
+      state = "START";
+    }
+    if (net.via === "local") {
+      // Two tabs sharing one webcam: the saved calibration belongs to whoever ran it
+      // (usually the room creator), so the joining tab uses the default threshold
+      if (!net.host) { net.parkedProfile = faces[0].profile; faces[0].profile = null; }
+      toast(`:people: Same camera: ${net.host ? "you're the LEFT face" : "you're the RIGHT face"}`, "#00f5d4");
+    }
     if (state === "START" || state === "GAMEOVER") { createBirds(); resetFamily(); state = "START"; }
     Sound.fx.join();
+    if (document.hidden) startHiddenDriver();
     clearInterval(pingTimer);
     pingTimer = setInterval(() => netSend({ type: "ping", t: performance.now() }), 1000);
     netSend({ type: "ping", t: performance.now() });
@@ -1274,25 +1338,25 @@ export function startGame() {
     ctx.fillStyle = "#f25c19";
     ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(21, 3); ctx.lineTo(11, 7); ctx.closePath(); ctx.fill(); ctx.stroke();
     ctx.restore();
-    outlinedText(rival.alive ? net.rivalName : net.rivalName + " 💀", x, y - 22, "bold 10px sans-serif", "#4cc9f0");
+    outlinedText(rival.alive ? net.rivalName : net.rivalName + " :skull:", x, y - 22, "bold 10px sans-serif", "#4cc9f0");
   }
 
   function drawNetHud() {
     if (!net.connected) {
-      if (net.note && (state === "START" || state === "GAMEOVER")) outlinedText("🌐 " + net.note, VW / 2, 470, "bold 13px sans-serif", "#ffb3c6");
+      if (net.note && (state === "START" || state === "GAMEOVER")) outlinedText(":globe: " + net.note, VW / 2, 470, "bold 13px sans-serif", "#ffb3c6");
       return;
     }
     const ms = Math.round(net.ping);
-    const txt = `🌐 ${net.kind} vs ${net.rivalName} · ${ms} ms` + (net.racing && rival ? ` · rival ${rival.score}` : "");
+    const txt = `:globe: ${net.kind} vs ${net.rivalName} · ${ms} ms` + (net.racing && rival ? ` · rival ${rival.score}` : "");
     ctx.save();
     ctx.font = "bold 12px sans-serif";
-    const w = ctx.measureText(txt).width + 20;
+    const w = measureRich(ctx, txt, "bold 12px sans-serif") + 20;
     const x = VW - w - 10, y = VH - GROUND_H - 34;
     ctx.fillStyle = "rgba(0,0,0,0.5)";
     ctx.beginPath(); ctx.roundRect(x, y, w, 24, 12); ctx.fill();
     ctx.fillStyle = ms < 80 ? "#06d6a0" : ms < 160 ? "#ffd166" : "#ff5c8a";
     ctx.beginPath(); ctx.arc(x + 10, y + 12, 4, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = "#fff"; ctx.textAlign = "left"; ctx.fillText(txt, x + 18, y + 16);
+    drawRichText(ctx, txt, x + 18, y + 16, { font: "bold 12px sans-serif", align: "left", outline: false });
     ctx.restore();
   }
 
@@ -1324,18 +1388,18 @@ export function startGame() {
     ctx.beginPath(); ctx.roundRect(x, y, w, h, 14); ctx.fill();
     ctx.textAlign = "left";
     ctx.fillStyle = "#ffd166"; ctx.font = "bold 14px sans-serif";
-    ctx.fillText("🏆 Global top scores", x + 14, y + 24);
+    drawRichText(ctx, ":trophy: Global top scores", x + 14, y + 24, { font: "bold 14px sans-serif", color: "#ffd166", align: "left", outline: false });
     ctx.font = "13px sans-serif";
     if (!rows.length) { ctx.fillStyle = "#cde"; ctx.fillText("No scores yet: be the first!", x + 14, y + 48); }
     rows.forEach((r, i) => {
       ctx.fillStyle = "#fff";
-      ctx.fillText(`${i + 1}. ${r.name}${r.hard ? " 😈" : ""}`, x + 14, y + 48 + i * 18, w - 70);
+      drawRichText(ctx, `${i + 1}. ${r.name}${r.hard ? " :devil:" : ""}`, x + 14, y + 48 + i * 18, { font: "13px sans-serif", align: "left", outline: false, maxWidth: w - 70 });
       ctx.textAlign = "right"; ctx.fillText(String(r.score), x + w - 14, y + 48 + i * 18); ctx.textAlign = "left";
     });
     if (wins.length) {
       const wy = y + 48 + Math.max(1, rows.length) * 18 + 10;
       ctx.fillStyle = "#00f5d4"; ctx.font = "bold 13px sans-serif";
-      ctx.fillText("⚔ Online race wins", x + 14, wy);
+      drawRichText(ctx, ":swords: Online race wins", x + 14, wy, { font: "bold 13px sans-serif", color: "#00f5d4", align: "left", outline: false });
       ctx.font = "13px sans-serif"; ctx.fillStyle = "#fff";
       wins.forEach((r, i) => {
         ctx.fillText(`${i + 1}. ${r.name}`, x + 14, wy + 20 + i * 18, w - 70);
@@ -1373,14 +1437,14 @@ export function startGame() {
       ctx.fillStyle = color; ctx.strokeStyle = "#000"; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.roundRect(r.x, r.y, r.w, r.h, 16); ctx.fill(); ctx.stroke();
       ctx.fillStyle = "#111"; ctx.font = "bold 13px sans-serif"; ctx.textAlign = "center";
-      ctx.fillText(label, r.x + r.w / 2, r.y + 21, r.w - 10);
+      drawRichText(ctx, label, r.x + r.w / 2, r.y + 21, { font: "bold 13px sans-serif", color: "#111", outline: false, maxWidth: r.w - 12 });
       ctx.globalAlpha = 1;
     };
     ctx.save();
-    pill(B.calib, faces[0].profile ? "🎯 Recalibrate (C)" : "🎯 Calibrate blinks (C)", "#ffd166", visionStatus === "ready");
-    pill(B.online, net.connected ? "🌐 Leave online race" : "🌐 Online race (O)", "#00f5d4", true);
+    pill(B.calib, faces[0].profile ? ":target: Recalibrate (C)" : ":target: Calibrate blinks (C)", "#ffd166", visionStatus === "ready");
+    pill(B.online, net.connected ? ":globe: Leave online race" : ":globe: Online race (O)", "#00f5d4", true);
     ctx.restore();
-    if (faces[0].profile && !net.connected) outlinedText(`✓ Personal blink profile on (threshold ${faces[0].profile.thr.toFixed(2)})`, VW / 2, 246, "bold 12px sans-serif", "#ffd166");
+    if (faces[0].profile && !net.connected) outlinedText(`:check: Personal blink profile on (threshold ${faces[0].profile.thr.toFixed(2)})`, VW / 2, 246, "bold 12px sans-serif", "#ffd166");
   }
 
   function startTantrum(birdIdx) {
@@ -1472,7 +1536,12 @@ export function startGame() {
       // Solo: only the closest face (widest eye span) controls the bird, so a
       // second person walking past can't flap or smile for you
       const span = it => dist(it.lm[33], it.lm[263]);
-      assigned = [[0, sorted.reduce((a, b) => span(b) > span(a) ? b : a)]];
+      if (net.connected && net.via === "local" && sorted.length >= 2) {
+        // same-computer race: room creator = left face, joiner = right face
+        assigned = [[0, net.host ? sorted[0] : sorted[sorted.length - 1]]];
+      } else {
+        assigned = [[0, sorted.reduce((a, b) => span(b) > span(a) ? b : a)]];
+      }
     } else if (sorted.length === 1) {
       // Only one face visible in co-op: give it to whichever side of the camera it's on
       assigned = [[sorted[0].screenX < 0.5 ? 0 : 1, sorted[0]]];
@@ -1614,7 +1683,7 @@ export function startGame() {
       else if (seenFaces === 1) { oneFaceTicks++; twoFaceTicks = 0; }
       else { twoFaceTicks = 0; oneFaceTicks = 0; }
 
-      if (playerMode === 1 && twoFaceTicks >= JOIN_TICKS && !net.connected &&
+      if (playerMode === 1 && twoFaceTicks >= JOIN_TICKS && !net.connected && !lobby.open &&
           (state === "START" || state === "PLAYING" || state === "GAMEOVER")) {
         goMultiplayer();
       } else if (playerMode === 2 && state === "START" && oneFaceTicks >= LEAVE_TICKS) {
@@ -2308,7 +2377,8 @@ export function startGame() {
     const tipY = above ? speaker.y - speaker.r - 6 : speaker.y + speaker.r + 6;
 
     const pop = easeOutBack(clamp01(boxT / 12));
-    const fonts = crash ? ["900 24px sans-serif", "900 29px sans-serif"] : ["bold 18px sans-serif", "bold 15px sans-serif"];
+    const fonts = crash ? ["900 24px sans-serif", "900 29px sans-serif"] : ["600 18px sans-serif", "500 16px sans-serif"];
+    const calm = !ominous;                         // first box: a clean card in the game's UI style
 
     ctx.save();
     if (crash) ctx.translate((Math.random() - 0.5) * 5, (Math.random() - 0.5) * 5);  // the whole box shakes
@@ -2316,11 +2386,11 @@ export function startGame() {
     ctx.scale(pop, pop);
     ctx.translate(-(bx + bw / 2), -(by + bh / 2));
 
-    const fill = ominous ? "#1a0010" : "#fff";
-    const stroke = ominous ? "#ff2a6d" : "#000";
+    const fill = ominous ? "#1a0010" : "rgba(17,24,41,0.94)";
+    const stroke = ominous ? "#ff2a6d" : speaker.color || "#f7d51d";
     ctx.fillStyle = fill;
     ctx.strokeStyle = stroke;
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = calm ? 2 : 2.5;
 
     const tx = Math.min(Math.max(speaker.x - 6, bx + 24), bx + bw - 48);
     const r = 14;
@@ -2338,9 +2408,17 @@ export function startGame() {
     ctx.arcTo(bx, by, bx + r, by, r);
     ctx.closePath();
     if (ominous) { ctx.shadowColor = "#ff2a6d"; ctx.shadowBlur = 14; }
+    else { ctx.shadowColor = "rgba(0,0,0,0.45)"; ctx.shadowBlur = 18; ctx.shadowOffsetY = 4; }
     ctx.fill();
-    ctx.shadowBlur = 0;
+    ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
     ctx.stroke();
+    if (calm) {
+      // speaker badge: the bird itself, sitting on the card's top-left corner
+      ctx.fillStyle = "rgba(17,24,41,1)";
+      ctx.beginPath(); ctx.arc(bx + 22, by, 13, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = stroke; ctx.lineWidth = 2; ctx.stroke();
+      drawIcon(ctx, speaker.id === 1 ? "birdBlue" : "bird", bx + 22, by, 19);
+    }
 
     ctx.textAlign = "left";
     ctx.textBaseline = "alphabetic";
@@ -2361,13 +2439,20 @@ export function startGame() {
         return;
       }
       const shake = ominous && i === 1 ? (Math.random() - 0.5) * 1.2 : 0;
-      ctx.fillStyle = ominous ? (i === 1 ? "#ff2a6d" : "#ffb3c6") : (i === 1 ? "#d90429" : "#222");
-      ctx.fillText(text, x0 + shake, y);
+      // draw segment by segment so emphasised words can take the accent colour
+      let lx = x0 + shake, rest = text;
+      for (const seg of line) {
+        if (!rest) break;
+        const part = rest.slice(0, seg.t.length);
+        rest = rest.slice(seg.t.length);
+        ctx.fillStyle = ominous ? (i === 1 ? "#ff2a6d" : "#ffb3c6") : seg.em ? "#ffd166" : "#eef2f8";
+        ctx.fillText(part, lx, y);
+        lx += ctx.measureText(part).width;
+      }
 
       if (i === cursorLine && (typing || Math.floor(boxT / 16) % 2 === 0)) {
-        const cx = x0 + ctx.measureText(text).width + 2;
-        ctx.fillStyle = ominous ? "#ff2a6d" : "#222";
-        ctx.fillRect(cx, y - 14, 2.5, 17);
+        ctx.fillStyle = ominous ? "#ff2a6d" : "#ffd166";
+        ctx.fillRect(lx + 2, y - 14, 2, 17);
       }
     });
     ctx.restore();
@@ -2483,7 +2568,7 @@ export function startGame() {
       if (hintA > 0) {
         ctx.save();
         ctx.globalAlpha = hintA;
-        outlinedText(playerMode === 2 ? `😊 ${(birds[warnBirdIdx] || birds[0]).name}'s smile was spotted!` : "😊 Your smile was spotted!", VW / 2, VH - GROUND_H - 22, "bold 15px sans-serif", "#ffb3c6");
+        outlinedText(playerMode === 2 ? `:smile: ${(birds[warnBirdIdx] || birds[0]).name}'s smile was spotted!` : ":smile: Your smile was spotted!", VW / 2, VH - GROUND_H - 22, "bold 15px sans-serif", "#ffb3c6");
         ctx.restore();
       }
       return;
@@ -2620,14 +2705,7 @@ export function startGame() {
   }
 
   function outlinedText(text, x, y, font, fill = "#fff") {
-    ctx.font = font;
-    ctx.textAlign = "center";
-    ctx.lineJoin = "round";
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = "#000";
-    ctx.strokeText(text, x, y);
-    ctx.fillStyle = fill;
-    ctx.fillText(text, x, y);
+    drawRichText(ctx, text, x, y, { font, color: fill });   // supports :icon: tokens
   }
 
   function drawSky(W, H) {
@@ -2721,6 +2799,7 @@ export function startGame() {
     drawFamily();
     drawRival();
     birds.forEach((b, idx) => drawSingleBird(b, idx));
+    drawHitLabels();
     drawFloaters();
     drawSpeech();
 
@@ -2730,8 +2809,8 @@ export function startGame() {
       if (uiState === "PAUSED") {
         ctx.fillStyle = "rgba(0,0,0,0.45)";
         ctx.fillRect(-10, -10, VW + 20, VH + 20);
-        outlinedText("⏸ PAUSED", cx, VH * 0.4, "900 44px sans-serif");
-        outlinedText("👍 Thumbs up to resume", cx, VH * 0.4 + 42, "bold 20px sans-serif", "#00f5d4");
+        outlinedText(":pause: PAUSED", cx, VH * 0.4, "900 44px sans-serif");
+        outlinedText(":thumb: Thumbs up to resume", cx, VH * 0.4 + 42, "bold 20px sans-serif", "#00f5d4");
       }
       if (uiState === "COUNTDOWN") drawCountdown();
       outlinedText(score, cx, 70, "bold 44px sans-serif");
@@ -2742,7 +2821,7 @@ export function startGame() {
         ctx.save();
         ctx.translate(cx, 96);
         ctx.scale(pulse, pulse);
-        outlinedText("😈 HARD MODE", 0, 0, "900 15px sans-serif", "#ff2a6d");
+        outlinedText(":devil: HARD MODE", 0, 0, "900 15px sans-serif", "#ff2a6d");
         ctx.restore();
       }
       if (rescue.active) {
@@ -2768,19 +2847,19 @@ export function startGame() {
       ctx.fillStyle = "#000";
       ctx.font = "bold 14px sans-serif";
       ctx.textAlign = "center";
-      ctx.fillText(playerMode === 2 ? "👥  2 PLAYERS · CO-OP" : "👤  1 PLAYER · SOLO", cx, pillY + 22);
+      drawRichText(ctx, playerMode === 2 ? ":people:  2 PLAYERS · CO-OP" : ":person:  1 PLAYER · SOLO", cx, pillY + 22, { font: "bold 14px sans-serif", color: "#000", outline: false });
 
       if (net.connected) {
-        outlinedText(net.ready ? "✅ Ready! Waiting for your rival…" : "🌐 Rival connected: blink when you're ready", cx, 360, "bold 20px sans-serif", "#00f5d4");
+        outlinedText(net.ready ? ":check: Ready! Waiting for your rival…" : ":globe: Rival connected: blink when you're ready", cx, 360, "bold 20px sans-serif", "#00f5d4");
         if (net.rivalReady && !net.ready) outlinedText("Your rival is ready!", cx, 336, "bold 14px sans-serif", "#ffd166");
       } else outlinedText("Blink to start", cx, 360, "bold 22px sans-serif");
       if (playerMode === 2) {
         outlinedText("Left face = P1 (yellow) · Right face = P2 (blue)", cx, 386, "12px sans-serif", "#4cc9f0");
         outlinedText("Survivor carries a downed teammate in a net for 7s!", cx, 406, "12px sans-serif", "#00f5d4");
-        if (visionStatus === "ready") outlinedText("🫶 Make a heart with your hands to fall in love", cx, 426, "12px sans-serif", "#ffb3c6");
+        if (visionStatus === "ready") outlinedText(":heartHands: Make a heart with your hands to fall in love", cx, 426, "12px sans-serif", "#ffb3c6");
       } else {
         outlinedText("...and don't smile. Or else.", cx, 386, "italic 15px sans-serif", "#ffb3c6");
-        outlinedText("✋ show your palm to pause · 👍 thumbs up to resume / restart", cx, 426, "12px sans-serif", "#cde");
+        outlinedText(":palm: show your palm to pause · :thumb: thumbs up to resume / restart", cx, 426, "12px sans-serif", "#cde");
         if (visionStatus === "ready") outlinedText("A friend can join just by sitting next to you", cx, 408, "12px sans-serif", "#cde");
       }
 
@@ -2788,7 +2867,7 @@ export function startGame() {
       if (visionStatus === "loading") sub = "Loading face model…";
       if (visionStatus === "error") sub = "No camera: Space = P1 · ↑ = P2 · 1 / 2 = players · M = transform";
       if (sub) outlinedText(sub, cx, 434, "11px sans-serif");
-      if (visionStatus === "error" && cameraProblem) outlinedText("⚠ " + cameraProblem, cx, 452, "bold 12px sans-serif", "#ffb3c6");
+      if (visionStatus === "error" && cameraProblem) outlinedText(":warning: " + cameraProblem, cx, 452, "bold 12px sans-serif", "#ffb3c6");
       outlinedText(`Best: ${best}`, cx, 468, "16px sans-serif");
     } else if (uiState === "GAMEOVER") {
       ctx.fillStyle = "rgba(0,0,0,0.45)";
@@ -2813,17 +2892,17 @@ export function startGame() {
         const outcome = net.result ? net.result.outcome : rival && !rival.alive ? (score > rival.score ? "win" : score < rival.score ? "lose" : "draw") : null;
         if (rival && rival.alive && !net.result) { head = `${net.rivalName} is still flying… (score ${rival.score})`; col = "#4cc9f0"; }
         else if (outcome) {
-          head = { win: "🏆 YOU WIN!", lose: `😵 ${net.rivalName.toUpperCase()} WINS`, draw: "🤝 DRAW" }[outcome];
+          head = { win: ":trophy: YOU WIN!", lose: `:ko: ${net.rivalName.toUpperCase()} WINS`, draw: ":tie: DRAW" }[outcome];
           col = { win: "#06d6a0", lose: "#ff5c8a", draw: "#ffd166" }[outcome];
         }
         if (head) outlinedText(head, cx, 375, "900 24px sans-serif", col);
         if (rival && !rival.alive) outlinedText(`You ${score} · ${net.rivalName} ${rival.score}`, cx, 400, "bold 15px sans-serif");
-        const msg = net.ready ? "✅ Ready: waiting for your rival…" : net.rivalReady ? "Rival wants a rematch: 👍 thumbs up!" : handsFailed ? "Blink for a rematch" : "👍 Thumbs up for a rematch";
+        const msg = net.ready ? ":check: Ready: waiting for your rival…" : net.rivalReady ? "Rival wants a rematch: :thumb: thumbs up!" : handsFailed ? "Blink for a rematch" : ":thumb: Thumbs up for a rematch";
         if (performance.now() - deathTime >= RESTART_COOLDOWN) outlinedText(msg, cx, 428, "bold 17px sans-serif", net.ready ? "#00f5d4" : "#fff");
       } else if (performance.now() - deathTime >= RESTART_COOLDOWN) {
-        outlinedText(handsFailed ? "Blink to restart" : "👍 Thumbs up to restart", cx, 380, "bold 20px sans-serif");
+        outlinedText(handsFailed ? "Blink to restart" : ":thumb: Thumbs up to restart", cx, 380, "bold 20px sans-serif");
       }
-      if (lastRank) outlinedText(`🌍 #${lastRank} on the global leaderboard!`, cx, 455, "bold 16px sans-serif", "#ffd166");
+      if (lastRank) outlinedText(`:globe: #${lastRank} on the global leaderboard!`, cx, 455, "bold 16px sans-serif", "#ffd166");
     }
     ctx.restore();
 
@@ -2892,22 +2971,20 @@ export function startGame() {
       ctx.font = "bold 12px sans-serif";
       ctx.textAlign = "left";
       ctx.lineWidth = 3; ctx.lineJoin = "round"; ctx.strokeStyle = "#000";
-      ctx.strokeText("🔇 click anywhere for sound", hx, y + 4);
-      ctx.fillStyle = "#ffd166";
-      ctx.fillText("🔇 click anywhere for sound", hx, y + 4);
+      drawRichText(ctx, ":speakerOff: click anywhere for sound", hx, y + 4, { font: "bold 12px sans-serif", color: "#ffd166", align: "left", lineWidth: 3 });
       if (state === "START" || state === "GAMEOVER") {
         const pulse = 1 + Math.sin(performance.now() / 220) * 0.04;
-        const msg = "🔊  Click or press any key once to turn on sound";
+        const msg = ":speaker:  Click or press any key once to turn on sound";
         ctx.save();
         ctx.translate(VW / 2, VH - GROUND_H - 46);
         ctx.scale(pulse, pulse);
         ctx.font = "bold 16px sans-serif";
-        const w = ctx.measureText(msg).width + 36;
+        const w = measureRich(ctx, msg, "bold 16px sans-serif") + 36;
         ctx.fillStyle = "#ffd166";
         ctx.strokeStyle = "#000"; ctx.lineWidth = 2.5;
         ctx.beginPath(); ctx.roundRect(-w / 2, -20, w, 36, 18); ctx.fill(); ctx.stroke();
         ctx.fillStyle = "#1a1a1a"; ctx.textAlign = "center";
-        ctx.fillText(msg, 0, 4);
+        drawRichText(ctx, msg, 0, 4, { font: "bold 16px sans-serif", color: "#1a1a1a", outline: false });
         ctx.font = "11px sans-serif";
         ctx.fillStyle = "#fff"; ctx.strokeStyle = "#000"; ctx.lineWidth = 3;
         ctx.strokeText("(browsers block game audio until you do — blinks don't count)", 0, 32);
@@ -2924,11 +3001,29 @@ export function startGame() {
   // ---------- Main loop (fixed timestep) ----------
   let last = performance.now();
   let acc = 0;
-  function loop(now) {
+  function step(now) {
     processVision();
     acc += Math.min(now - last, 250);
     last = now;
     while (acc >= STEP) { update(); acc -= STEP; }
+  }
+
+  // requestAnimationFrame stops in a hidden tab. In a race that would freeze your bird
+  // (e.g. two tabs on one computer), so keep reading the camera on a timer instead.
+  // Chrome doesn't throttle timers in tabs that are playing sound, and the race has music.
+  let hiddenDriver = null;
+  function startHiddenDriver() {
+    if (!hiddenDriver) hiddenDriver = setInterval(() => step(performance.now()), 1000 / 60);
+  }
+  function stopHiddenDriver() {
+    if (hiddenDriver) { clearInterval(hiddenDriver); hiddenDriver = null; }
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && net.connected) startHiddenDriver(); else stopHiddenDriver();
+  });
+
+  function loop(now) {
+    step(now);
     draw();
     if (rockTicks > 0 && state === "PLAYING") rockTicks--;
     Sound.tick(MUSIC_LEVEL[state] ?? 0, rockTicks > 0 ? "rock" : isMonster ? "night" : "day");
