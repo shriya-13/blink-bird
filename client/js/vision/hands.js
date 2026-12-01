@@ -83,29 +83,51 @@ export function controlGesture(list) {
   return "";
 }
 
-// Air swipe for the hands-free menus: a quick sideways sweep of a hand.
-// Follows the palm centre (in screen direction: the preview is mirrored) and
-// reports "left" / "right" once per sweep, then ignores the hand briefly so
-// the return movement doesn't swipe back.
-export function createSwipeDetector({ minTravel = 0.16, windowMs = 500, cooldownMs = 550 } = {}) {
-  let trail = [], until = 0;
+// Finger swipe for the hands-free menus: point with your index finger (other fingers
+// curled) and flick it left or right. Only a pointing hand is tracked, so an open
+// hand moving around, waving or resting doesn't navigate.
+// Bringing the finger back to the middle after a swipe is the classic false swipe,
+// so after a swipe the opposite direction is locked until the finger pauses for a
+// moment, drops out of the pointing pose, or ~1.2s pass.
+export function isPointing(h) {
+  const AR = (video.videoWidth && video.videoHeight) ? video.videoWidth / video.videoHeight : 4 / 3;
+  const d = (a, b) => Math.hypot((a.x - b.x) * AR, a.y - b.y);
+  const s = d(h[0], h[9]);
+  if (s < 0.02) return false;
+  const ext = (t, p) => d(h[t], h[0]) > d(h[p], h[0]) * 1.1 && d(h[t], h[0]) > s * 1.2;
+  const curled = (t, k) => d(h[t], h[0]) < d(h[k], h[0]) * 1.35;
+  return ext(8, 6) && curled(12, 9) && curled(16, 13) && curled(20, 17);
+}
+
+export function createSwipeDetector({ minTravel = 0.14, windowMs = 450, cooldownMs = 350, lockMs = 1200, stillMs = 220 } = {}) {
+  let trail = [], until = 0, lock = null, lastSeen = 0;
   return {
-    reset() { trail = []; },
+    reset() { trail = []; lock = null; },
     update(list, now = performance.now()) {
-      if (!list || !list.length) { trail = []; return ""; }
-      const h = list[0];
-      const pts = [0, 5, 9, 13, 17];
-      const x = 1 - pts.reduce((a, i) => a + h[i].x, 0) / pts.length;    // mirrored to match the screen
-      const y = pts.reduce((a, i) => a + h[i].y, 0) / pts.length;
-      if (now < until) { trail = []; return ""; }
+      const h = list && list.find(isPointing);
+      if (!h) {
+        trail = [];
+        if (lock && now - lastSeen > 250) lock = null;            // finger gone: the return stroke is over
+        return "";
+      }
+      lastSeen = now;
+      const x = 1 - h[8].x, y = h[8].y;                           // fingertip, mirrored like the preview
       trail.push({ x, y, t: now });
       while (trail.length && now - trail[0].t > windowMs) trail.shift();
-      if (trail.length < 2) return "";
-      const first = trail[0];
-      const dx = x - first.x, dy = y - first.y;
-      if (Math.abs(dx) > minTravel && Math.abs(dy) < Math.abs(dx) * 0.6) {
-        trail = []; until = now + cooldownMs;
-        return dx > 0 ? "right" : "left";
+      if (lock) {
+        const recent = trail.filter(p => now - p.t <= stillMs);
+        const span = recent.length > 1 ? Math.max(...recent.map(p => p.x)) - Math.min(...recent.map(p => p.x)) : 1;
+        if (now - lock.t > lockMs || (recent.length > 1 && now - recent[0].t >= stillMs * 0.8 && span < 0.025)) lock = null;
+      }
+      if (now < until || trail.length < 2) return "";
+      const first = trail[0], dx = x - first.x, dy = y - first.y;
+      if (Math.abs(dx) > minTravel && Math.abs(dy) < Math.abs(dx) * 0.7) {
+        const dir = dx > 0 ? "right" : "left";
+        trail = [];
+        if (lock && dir !== lock.dir) { lock.t = now; return ""; }   // that was the hand coming back
+        lock = { dir, t: now };
+        until = now + cooldownMs;
+        return dir;
       }
       return "";
     }

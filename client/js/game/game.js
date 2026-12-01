@@ -241,11 +241,7 @@ export function startGame() {
     if (net.connected && state === "START") { if (handsFailed) setReady(); return; }   // online: :thumb: means "I'm ready"
     if (net.connected && state === "GAMEOVER") { if (handsFailed) restartRun(); return; }
     if (state === "START") {
-      reset();
-      seedPipes();
-      state = "PLAYING";
-      birds.forEach(b => { b.vy = FLAP_STRENGTH; });
-      Sound.fx.start();
+      startRun();
     } else if (state === "PLAYING") {
       const targetIdx = playerMode === 1 ? 0 : playerIdx;
       const b = birds[targetIdx];
@@ -258,6 +254,16 @@ export function startGame() {
       // Blinking is a reflex, so it no longer restarts: :thumb: does (blink only if hand tracking is unavailable)
       if (handsFailed) restartRun();
     }
+  }
+
+  let tipShown = false;
+  function startRun() {
+    reset();
+    seedPipes();
+    state = "PLAYING";
+    birds.forEach(b => { b.vy = FLAP_STRENGTH; });
+    Sound.fx.start();
+    if (!tipShown && hands && !handsFailed) { tipShown = true; toast(":palm: Show your palm any time to pause", "#cde"); }
   }
 
   function restartRun() {
@@ -942,7 +948,7 @@ export function startGame() {
     if (e.cooldown > 0) e.cooldown--;
     if (e.ask) {
       if (dir === "right") {                              // yes
-        e.seq.push(e.ask); e.ask = ""; e.cand = ""; e.hold = 0; e.cooldown = 14;
+        e.seq.push(e.ask); e.ask = ""; e.cand = ""; e.hold = 0; e.cooldown = 30;
         Sound.fx.score();
         if (e.seq.length === 4) {
           const code = e.seq.map(letterForSign).join("");
@@ -951,7 +957,7 @@ export function startGame() {
           connectRace("join", code, hasServer() ? "server" : "p2p");
         }
       } else if (dir === "left") {                        // no: show it again
-        e.ask = ""; e.cand = ""; e.hold = 0; e.cooldown = 10;
+        e.ask = ""; e.cand = ""; e.hold = 0; e.cooldown = 30;
         Sound.fx.boing();
       }
       return true;
@@ -1013,7 +1019,7 @@ export function startGame() {
       }
     }
     if (!omenu && hands && nav.idx < 0) {
-      drawRichText(ctx, ":palm: Hands-free: swipe in the air to pick a button", VW / 2, 264, { font: "bold 12px sans-serif", color: "#fff", lineWidth: 3 });
+      drawRichText(ctx, ":point: Point and swipe a finger to pick a button", VW / 2, 264, { font: "bold 12px sans-serif", color: "#fff", lineWidth: 3 });
     }
   }
 
@@ -1049,7 +1055,7 @@ export function startGame() {
       });
       drawRichText(ctx, "Your friend: Online race › Join with code, then copy these signs", cx, P.y + 140, { font: "12px sans-serif", color: "#9fb0c8", outline: false });
     }
-    const status = omenu.status || (omenu.mode === "menu" ? "Swipe to choose · :thumb: hold to press" : "");
+    const status = omenu.status || (omenu.mode === "menu" ? ":point: Swipe a finger to choose · :thumb: hold to press" : "");
     if (status) drawRichText(ctx, status, cx, P.y + (omenu.mode === "waiting" && omenu.code ? 160 : 132), { font: "bold 14px sans-serif", color: "#ffd166", outline: false, maxWidth: P.w - 24 });
     ctx.restore();
   }
@@ -1078,7 +1084,7 @@ export function startGame() {
       ctx.fillStyle = "#0b1020"; ctx.strokeStyle = "#ffd166"; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.roundRect(x, y, w, 76, 12); ctx.fill(); ctx.stroke();
       drawRichText(ctx, `Are you showing :${e.ask === "thumbsUp" ? "thumb" : e.ask}: ${name(e.ask)}?`, cx, y + 30, { font: "bold 17px sans-serif", color: "#fff", outline: false, maxWidth: w - 20 });
-      drawRichText(ctx, "swipe right = yes  ·  swipe left = no", cx, y + 58, { font: "bold 13px sans-serif", color: "#ffd166", outline: false });
+      drawRichText(ctx, ":point: swipe a finger right = yes  ·  left = no", cx, y + 58, { font: "bold 13px sans-serif", color: "#ffd166", outline: false });
     } else {
       const seeing = e.cand ? `Seeing :${e.cand === "thumbsUp" ? "thumb" : e.cand}: ${name(e.cand)}… hold it` : `Show sign ${e.seq.length + 1} of 4 to the camera`;
       drawRichText(ctx, seeing, cx, P.y + 150, { font: "bold 15px sans-serif", color: e.cand ? "#00f5d4" : "#eef2f8", outline: false });
@@ -1087,7 +1093,7 @@ export function startGame() {
         ctx.fillStyle = "rgba(255,255,255,0.15)"; ctx.fillRect(cx - 80, P.y + 162, 160, 5);
         ctx.fillStyle = "#00f5d4"; ctx.fillRect(cx - 80, P.y + 162, 160 * p, 5);
       }
-      drawRichText(ctx, e.seq.length ? "swipe left to delete the last sign" : "swipe left to go back", cx, P.y + 198, { font: "12px sans-serif", color: "#9fb0c8", outline: false });
+      drawRichText(ctx, e.seq.length ? ":point: swipe a finger left to delete the last sign" : ":point: swipe a finger left to go back", cx, P.y + 198, { font: "12px sans-serif", color: "#9fb0c8", outline: false });
     }
   }
 
@@ -1108,7 +1114,7 @@ export function startGame() {
     const useful = !lobby.open && (
       (ctrl === "palm" && ((state === "PLAYING" && !net.racing) || state === "CALIBRATE")) ||
       (ctrl === "thumbsUp" && ((state === "GAMEOVER" && !(net.connected && net.ready)) || state === "PAUSED" || calibDone ||
-        (state === "START" && (nav.idx >= 0 && nav.idx < items.length || (net.connected && !net.ready))))));
+        (state === "START" && (omenu ? nav.idx >= 0 && nav.idx < items.length : !(net.connected && net.ready))))));
     if (ctrlCooldown > 0) ctrlCooldown--;
     if (useful && ctrlCooldown === 0) {
       if (ctrl !== ctrlSeen) ctrlHold = 0;
@@ -1123,7 +1129,11 @@ export function startGame() {
         }
         else if (state === "PAUSED") resumeGame();
         else if (state === "CALIBRATE") endCalibration();
-        else if (state === "START") { if (nav.idx >= 0 && nav.idx < items.length) activateNav(items[nav.idx]); else setReady(); }
+        else if (state === "START") {
+          if (nav.idx >= 0 && nav.idx < items.length) activateNav(items[nav.idx]);
+          else if (net.connected) setReady();
+          else startRun();
+        }
         else restartRun();
       }
     } else ctrlHold = Math.max(0, ctrlHold - 1);
@@ -1160,7 +1170,7 @@ export function startGame() {
     const p = Math.min(1, ctrlHold / holdNeed(ctrlSeen));
     const label = ctrlSeen === "palm" ? (state === "CALIBRATE" ? (calib && calib.phase === "results" ? ":palm: redo…" : ":palm: cancelling…") : ":palm: pausing…")
       : state === "PAUSED" ? ":thumb: resuming…" : state === "CALIBRATE" ? ":thumb: done…"
-      : state === "START" ? (nav.idx >= 0 ? ":thumb: pressing…" : ":thumb: ready…") : net.connected ? ":thumb: rematch…" : ":thumb: restarting…";
+      : state === "START" ? (nav.idx >= 0 ? ":thumb: pressing…" : net.connected ? ":thumb: ready…" : ":thumb: starting…") : net.connected ? ":thumb: rematch…" : ":thumb: restarting…";
     const w = 180, x = VW / 2 - w / 2, y = VH - GROUND_H - 78;
     ctx.save();
     ctx.fillStyle = "rgba(0,0,0,0.6)";
@@ -1709,8 +1719,8 @@ export function startGame() {
       ctx.globalAlpha = 1;
     };
     ctx.save();
-    pill(B.calib, faces[0].profile ? ":target: Recalibrate (C)" : ":target: Calibrate blinks (C)", "#ffd166", visionStatus === "ready");
-    pill(B.online, net.connected ? ":globe: Leave online race" : ":globe: Online race (O)", "#00f5d4", true);
+    pill(B.calib, faces[0].profile ? ":target: Recalibrate" : ":target: Calibrate blinks", "#ffd166", visionStatus === "ready");
+    pill(B.online, net.connected ? ":globe: Leave online race" : ":globe: Online race", "#00f5d4", true);
     ctx.restore();
     if (faces[0].profile && !net.connected) outlinedText(`:check: Personal blink profile on (threshold ${faces[0].profile.thr.toFixed(2)})`, VW / 2, 246, "bold 12px sans-serif", "#ffd166");
   }
@@ -1834,7 +1844,7 @@ export function startGame() {
 
       f.ear = (getEAR(item.lm, LEFT_EYE) + getEAR(item.lm, RIGHT_EYE)) / 2;
       if (state === "CALIBRATE") calibSample(pIdx, f.ear);
-      if (detectBlink(f)) flap(pIdx);
+      if (detectBlink(f) && (state !== "START" || handsFailed)) flap(pIdx);   // :thumb: starts a run; a blink is a reflex
 
       if (item.blendshapes.length) {
         const get = name => {
@@ -3133,15 +3143,12 @@ export function startGame() {
       if (net.connected) {
         outlinedText(net.ready ? ":check: Ready! Waiting for your rival…" : (handsFailed ? ":globe: Rival connected: blink when you're ready" : ":globe: Rival connected: :thumb: thumbs up when you're ready"), cx, 360, "bold 20px sans-serif", "#00f5d4");
         if (net.rivalReady && !net.ready) outlinedText("Your rival is ready!", cx, 336, "bold 14px sans-serif", "#ffd166");
-      } else outlinedText("Blink to start", cx, 360, "bold 22px sans-serif");
+      } else outlinedText(handsFailed ? "Blink to start" : visionStatus === "error" ? "Press Space to start" : ":thumb: Thumbs up to start", cx, 360, "bold 22px sans-serif");
       if (playerMode === 2) {
         outlinedText("Left face = P1 (yellow) · Right face = P2 (blue)", cx, 386, "12px sans-serif", "#4cc9f0");
-        outlinedText("Survivor carries a downed teammate in a net for 7s!", cx, 406, "12px sans-serif", "#00f5d4");
-        if (visionStatus === "ready") outlinedText(":heartHands: Make a heart with your hands to fall in love", cx, 426, "12px sans-serif", "#ffb3c6");
-      } else {
+        if (visionStatus === "ready") outlinedText(":heartHands: Make a heart with your hands to fall in love", cx, 406, "12px sans-serif", "#ffb3c6");
+      } else if (!net.connected) {
         outlinedText("...and don't smile. Or else.", cx, 386, "italic 15px sans-serif", "#ffb3c6");
-        outlinedText(":palm: show your palm to pause · :thumb: thumbs up to resume / restart", cx, 426, "12px sans-serif", "#cde");
-        if (visionStatus === "ready") outlinedText("A friend can join just by sitting next to you", cx, 408, "12px sans-serif", "#cde");
       }
 
       let sub = "";
