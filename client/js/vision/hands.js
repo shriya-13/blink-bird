@@ -51,3 +51,26 @@ export function heartGesture(list) {
   }
   return "";
 }
+
+// Control gestures (any mode): 👍 thumbs up = restart / resume, ✋ open palm = pause.
+// Landmarks: 0 wrist, 2/3/4 thumb, 5/9/13/17 knuckles, 6/10/14/18 middle joints, 8/12/16/20 fingertips.
+// Tuned loosely: real hands are relaxed (soft thumb, half-bent fingers), and the camera is low-res.
+export function controlGesture(list) {
+  const AR = (video.videoWidth && video.videoHeight) ? video.videoWidth / video.videoHeight : 4 / 3;
+  const d = (a, b) => Math.hypot((a.x - b.x) * AR, a.y - b.y);
+  const fingers = [[8, 6, 5], [12, 10, 9], [16, 14, 13], [20, 18, 17]];   // [tip, middle joint, knuckle]
+  for (const h of list) {
+    const s = d(h[0], h[9]);                                   // hand size
+    if (s < 0.02) continue;
+    const straight = fingers.filter(([t, p]) => d(h[t], h[0]) > d(h[p], h[0]) * 1.05).length;
+    const folded = fingers.filter(([t, , k]) => d(h[t], h[0]) < d(h[k], h[0]) * 1.25).length;
+    // ✋ open palm: at least 4 straight fingers pointing up, thumb not tucked in
+    const up = fingers.filter(([t]) => h[t].y < h[0].y - 0.6 * s).length;
+    if (straight >= 4 && up >= 3 && d(h[4], h[9]) > 0.35 * s) return "palm";
+    // 👍 thumbs up: at least 3 fingers folded, thumb sticking out and higher than every finger
+    const thumbOut = d(h[4], h[0]) > d(h[2], h[0]) * 1.25;
+    const fingerTop = Math.min(...[5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20].map(i => h[i].y));
+    if (folded >= 3 && thumbOut && h[4].y < fingerTop - 0.05 * s) return "thumbsUp";
+  }
+  return "";
+}

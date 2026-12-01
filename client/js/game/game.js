@@ -6,7 +6,7 @@
 import { video, canvas, ctx, VW, VH, resizeHooks, toggleFullscreen, canFullscreen } from "../platform/canvas.js";
 import { LEFT_EYE, RIGHT_EYE, dist, getEAR, setupVision, cameraProblem } from "../vision/face.js";
 import { BLINK_THRESHOLD, HYSTERESIS, makeProfile, runDetector, detectBlink } from "../vision/blink.js";
-import { createHandTracker, heartGesture } from "../vision/hands.js";
+import { createHandTracker, heartGesture, controlGesture } from "../vision/hands.js";
 import { createSound } from "../audio/sound.js";
 import { openRace } from "../net/transports.js";
 import { mulberry32 } from "../shared/protocol.js";
@@ -234,11 +234,8 @@ export function startGame() {
       if (calib && calib.phase === "results" && calib.t > 90) endCalibration();
       return;
     }
-    if (net.connected && (state === "START" || state === "GAMEOVER")) {   // online: a blink means "I'm ready"
-      if (state === "GAMEOVER" && performance.now() - deathTime < RESTART_COOLDOWN) return;
-      setReady();
-      return;
-    }
+    if (net.connected && state === "START") { setReady(); return; }     // online: a blink on the start screen means "I'm ready"
+    if (net.connected && state === "GAMEOVER") { if (handsFailed) restartRun(); return; }
     if (state === "START") {
       reset();
       seedPipes();
@@ -253,14 +250,35 @@ export function startGame() {
         Sound.fx.flap(targetIdx);
       }
     } else if (state === "GAMEOVER") {
-      if (performance.now() - deathTime < RESTART_COOLDOWN) return;
-      if (playerMode === 2 && visionStatus === "ready" && oneFaceTicks >= LEAVE_TICKS) playerMode = 1;
-      reset();
-      seedPipes();
-      state = "PLAYING";
-      birds.forEach(b => { b.vy = FLAP_STRENGTH; });
-      Sound.fx.start();
+      // Blinking is a reflex, so it no longer restarts: 👍 does (blink only if hand tracking is unavailable)
+      if (handsFailed) restartRun();
     }
+  }
+
+  function restartRun() {
+    if (state !== "GAMEOVER" || performance.now() - deathTime < RESTART_COOLDOWN) return;
+    if (net.connected) { setReady(); return; }
+    if (playerMode === 2 && visionStatus === "ready" && oneFaceTicks >= LEAVE_TICKS) playerMode = 1;
+    reset();
+    seedPipes();
+    state = "PLAYING";
+    birds.forEach(b => { b.vy = FLAP_STRENGTH; });
+    Sound.fx.start();
+  }
+
+  // ✋ pause / 👍 resume (not in online races: your rival can't pause)
+  function pauseGame() {
+    if (state !== "PLAYING") return;
+    if (net.racing) { toast("⏸ Can't pause an online race", "#ffb3c6"); return; }
+    state = "PAUSED";
+    Sound.fx.uiClick();
+  }
+  function resumeGame() {
+    if (state !== "PAUSED") return;
+    birds.forEach(b => { if (b.status === "ALIVE") b.vy = 0; });
+    state = "COUNTDOWN";
+    countdownTimer = 0;
+    Sound.fx.countBeep(false);
   }
 
   function gameOver() {
@@ -792,23 +810,83 @@ export function startGame() {
 
   // ---------- Heart gestures (co-op lover mode) ----------
   // A second MediaPipe model tracks up to 4 hands, only while in co-op and not yet in love.
-  let hands = null, handsLoading = false, handFrame = 0, heartHold = 0, heartSeen = "";
+  let hands = null, handsLoading = false, handsFailed = false, handFrame = 0, heartHold = 0, heartSeen = "";
+  let ctrlHold = 0, ctrlSeen = "", ctrlCooldown = 0;
+  let handsSeen = 0, gestureNow = "";            // live readout under the camera box
+  const CTRL_HOLD = 6;                           // ~0.4s of holding a 👍 / ✋ before it counts
   const HEART_HOLD = 8;                          // detections in a row (~0.5s) before it counts
   async function loadHands() {
     if (hands || handsLoading) return;
     handsLoading = true;
     hands = await createHandTracker();
+    if (!hands) handsFailed = true;              // fall back to blink-to-restart
   }
 
   function processHands() {
-    if (playerMode !== 2 || family.inLove || !(state === "PLAYING" || state === "START" || state === "COUNTDOWN")) { heartHold = 0; return; }
     if (!hands) { loadHands(); return; }
     if (++handFrame % 2) return;                 // every other camera frame is plenty
     const res = hands.detectForVideo(video, performance.now());
-    const kind = res && res.landmarks && res.landmarks.length ? heartGesture(res.landmarks) : "";
+    const list = res && res.landmarks && res.landmarks.length ? res.landmarks : null;
+
+    // 👍 / ✋ controls: what each one does depends on the screen you're on
+    const ctrl = list ? controlGesture(list) : "";
+    handsSeen = list ? list.length : 0;
+    gestureNow = ctrl;
+    const useful = (ctrl === "palm" && state === "PLAYING") ||
+                   (ctrl === "thumbsUp" && (state === "GAMEOVER" || state === "PAUSED"));
+    if (ctrlCooldown > 0) ctrlCooldown--;
+    if (useful && ctrlCooldown === 0) {
+      if (ctrl !== ctrlSeen) ctrlHold = 0;
+      ctrlSeen = ctrl;
+      ctrlHold++;
+      if (ctrlHold >= CTRL_HOLD) {
+        ctrlHold = 0; ctrlCooldown = 20;
+        if (ctrl === "palm") pauseGame();
+        else if (state === "PAUSED") resumeGame();
+        else restartRun();
+      }
+    } else ctrlHold = Math.max(0, ctrlHold - 1);
+
+    // 🫶 heart gestures: co-op only, until they fall in love
+    if (playerMode !== 2 || family.inLove || !(state === "PLAYING" || state === "START" || state === "COUNTDOWN")) { heartHold = 0; return; }
+    const kind = list ? heartGesture(list) : "";
     if (kind) { heartHold++; heartSeen = kind; Sound.fx.heartTick(heartHold / HEART_HOLD); }
     else heartHold = Math.max(0, heartHold - 1);
     if (heartHold >= HEART_HOLD) { heartHold = 0; fallInLove(heartSeen); }
+  }
+
+  // Small status line under the camera box: is hand tracking working, and what does it see?
+  function drawHandStatus() {
+    if (visionStatus !== "ready" || state === "CALIBRATE" || state === "MP_INTRO") return;
+    const camW = playerMode === 2 ? 136 : 120, x = VW - 10 - camW / 2, y = 10 + 90 + (playerMode === 2 ? 34 : 16);
+    const txt = handsFailed ? "✋ hand tracking unavailable"
+      : !hands ? "✋ loading hand tracking…"
+      : handsSeen === 0 ? "✋ no hand in view"
+      : gestureNow === "palm" ? "✋ open palm"
+      : gestureNow === "thumbsUp" ? "👍 thumbs up"
+      : `✋ ${handsSeen} hand${handsSeen > 1 ? "s" : ""} seen`;
+    ctx.save();
+    ctx.font = "bold 11px sans-serif"; ctx.textAlign = "center";
+    ctx.lineWidth = 3; ctx.lineJoin = "round"; ctx.strokeStyle = "#000";
+    ctx.fillStyle = gestureNow ? "#00f5d4" : handsFailed ? "#ff8fab" : "#fff";
+    ctx.strokeText(txt, x, y); ctx.fillText(txt, x, y);
+    ctx.restore();
+  }
+
+  // Progress while a 👍 / ✋ is being held
+  function drawCtrlMeter() {
+    if (ctrlHold <= 0) return;
+    const p = Math.min(1, ctrlHold / CTRL_HOLD);
+    const label = ctrlSeen === "palm" ? "✋ pausing…" : state === "PAUSED" ? "👍 resuming…" : "👍 restarting…";
+    const w = 180, x = VW / 2 - w / 2, y = VH - GROUND_H - 78;
+    ctx.save();
+    ctx.fillStyle = "rgba(0,0,0,0.6)";
+    ctx.beginPath(); ctx.roundRect(x, y, w, 26, 13); ctx.fill();
+    ctx.fillStyle = "#00f5d4";
+    ctx.beginPath(); ctx.roundRect(x + 3, y + 3, (w - 6) * p, 20, 10); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.font = "bold 13px sans-serif"; ctx.textAlign = "center";
+    ctx.fillText(label, VW / 2, y + 18);
+    ctx.restore();
   }
 
   // While a heart is being held: a filling heart under the camera box
@@ -1327,7 +1405,8 @@ export function startGame() {
       if (e.code === "Digit2") { goMultiplayer(); return; }
       if (e.code === "Digit1") { playerMode = 1; createBirds(); return; }
     }
-    if (e.code === "Space") { e.preventDefault(); if (!e.repeat) flap(0); }
+    if (e.code === "Space") { e.preventDefault(); if (!e.repeat) { if (state === "GAMEOVER") restartRun(); else if (state === "PAUSED") resumeGame(); else flap(0); } }
+    if (e.code === "KeyP") { if (state === "PLAYING") pauseGame(); else if (state === "PAUSED") resumeGame(); }
     if (e.code === "ArrowUp" || e.code === "Enter") {
       e.preventDefault();
       if (!e.repeat) flap(playerMode === 2 ? 1 : 0);
@@ -1354,6 +1433,8 @@ export function startGame() {
     }
     if (state === "CALIBRATE") { if (calib && calib.phase === "results" && calib.t > 30) endCalibration(); return; }
 
+    if (state === "GAMEOVER") { restartRun(); return; }
+    if (state === "PAUSED") { resumeGame(); return; }
     if (playerMode === 2 && state === "PLAYING") {
       flap(cx < VW / 2 ? 0 : 1);
     } else {
@@ -1558,6 +1639,7 @@ export function startGame() {
     }
     if (state === "TRANSFORMING") { updateTransformation(); return; }
     if (state === "COUNTDOWN") { updateCountdown(); return; }       // gravity + pipes paused
+    if (state === "PAUSED") return;
     if (state === "TANTRUM") { updateTantrum(); return; }
 
     if (state !== "PLAYING") {
@@ -2645,7 +2727,13 @@ export function startGame() {
 
     // UI (during the multiplayer intro, draw whatever screen it paused)
     const uiState = state === "MP_INTRO" ? introReturn : state;
-    if (uiState === "PLAYING" || uiState === "TANTRUM" || uiState === "TRANSFORMING" || uiState === "WARNING" || uiState === "COUNTDOWN") {
+    if (uiState === "PLAYING" || uiState === "TANTRUM" || uiState === "TRANSFORMING" || uiState === "WARNING" || uiState === "COUNTDOWN" || uiState === "PAUSED") {
+      if (uiState === "PAUSED") {
+        ctx.fillStyle = "rgba(0,0,0,0.45)";
+        ctx.fillRect(-10, -10, VW + 20, VH + 20);
+        outlinedText("⏸ PAUSED", cx, VH * 0.4, "900 44px sans-serif");
+        outlinedText("👍 Thumbs up to resume", cx, VH * 0.4 + 42, "bold 20px sans-serif", "#00f5d4");
+      }
       if (uiState === "COUNTDOWN") drawCountdown();
       outlinedText(score, cx, 70, "bold 44px sans-serif");
       drawLifeHud();
@@ -2693,6 +2781,7 @@ export function startGame() {
         if (visionStatus === "ready") outlinedText("🫶 Make a heart with your hands to fall in love", cx, 426, "12px sans-serif", "#ffb3c6");
       } else {
         outlinedText("...and don't smile. Or else.", cx, 386, "italic 15px sans-serif", "#ffb3c6");
+        outlinedText("✋ show your palm to pause · 👍 thumbs up to resume / restart", cx, 426, "12px sans-serif", "#cde");
         if (visionStatus === "ready") outlinedText("A friend can join just by sitting next to you", cx, 408, "12px sans-serif", "#cde");
       }
 
@@ -2730,10 +2819,10 @@ export function startGame() {
         }
         if (head) outlinedText(head, cx, 375, "900 24px sans-serif", col);
         if (rival && !rival.alive) outlinedText(`You ${score} · ${net.rivalName} ${rival.score}`, cx, 400, "bold 15px sans-serif");
-        const msg = net.ready ? "✅ Ready: waiting for your rival…" : net.rivalReady ? "Rival wants a rematch: blink!" : "Blink for a rematch";
+        const msg = net.ready ? "✅ Ready: waiting for your rival…" : net.rivalReady ? "Rival wants a rematch: 👍 thumbs up!" : handsFailed ? "Blink for a rematch" : "👍 Thumbs up for a rematch";
         if (performance.now() - deathTime >= RESTART_COOLDOWN) outlinedText(msg, cx, 428, "bold 17px sans-serif", net.ready ? "#00f5d4" : "#fff");
       } else if (performance.now() - deathTime >= RESTART_COOLDOWN) {
-        outlinedText("Blink to restart", cx, 380, "bold 20px sans-serif");
+        outlinedText(handsFailed ? "Blink to restart" : "👍 Thumbs up to restart", cx, 380, "bold 20px sans-serif");
       }
       if (lastRank) outlinedText(`🌍 #${lastRank} on the global leaderboard!`, cx, 455, "bold 16px sans-serif", "#ffd166");
     }
@@ -2742,6 +2831,8 @@ export function startGame() {
     drawWebcam();
     drawHeartMeter();
     drawNetHud();
+    drawCtrlMeter();
+    drawHandStatus();
     if (state === "CALIBRATE") drawCalibration();
     if (state === "MP_INTRO") drawMultiplayerIntro();
     drawSoundButton();
@@ -2829,7 +2920,7 @@ export function startGame() {
   }
 
   // Music level for each screen: quieter on menus, ducked under dialogue, silent for the cutscene
-  const MUSIC_LEVEL = { CALIBRATE: 0.25, COUNTDOWN: 0.8, START: 0.7, PLAYING: 1, MP_INTRO: 0.3, WARNING: 0.12, TRANSFORMING: 0, TANTRUM: 0.6, GAMEOVER: 0 };
+  const MUSIC_LEVEL = { PAUSED: 0.25, CALIBRATE: 0.25, COUNTDOWN: 0.8, START: 0.7, PLAYING: 1, MP_INTRO: 0.3, WARNING: 0.12, TRANSFORMING: 0, TANTRUM: 0.6, GAMEOVER: 0 };
 
   // ---------- Main loop (fixed timestep) ----------
   let last = performance.now();
