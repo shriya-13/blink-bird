@@ -924,7 +924,7 @@ export function startGame() {
       hands: ":thumb: Hold a thumbs up to press the highlighted button",
       keys: "Mouse: click  ·  Keys: Enter" },
     { title: "Start, then blink to fly",
-      hands: ":thumb: Thumbs up (nothing highlighted) starts a run. Then every blink flaps!",
+      hands: ":peace: Show a peace sign to start a run. Then every blink flaps!",
       keys: "Keys: Space to start and to flap  ·  Mouse: click" },
     { title: "Pause and resume",
       hands: ":palm: Show an open palm to pause  ·  :thumb: thumbs up to resume",
@@ -979,7 +979,7 @@ export function startGame() {
         ctx.beginPath(); ctx.arc(cx, dy + 34, 28, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, p)); ctx.stroke();
       }
     } else if (intro.i === 2) {
-      drawIcon(ctx, "thumb", cx - 110, dy + 4, 44);
+      drawIcon(ctx, "peace", cx - 110, dy + 4, 44);
       drawRichText(ctx, "→", cx - 55, dy + 12, { font: "800 24px sans-serif", color: "#9fb0c8", outline: false });
       const blink = (T % 0.9) < 0.15;
       const by = dy + 4 + (blink ? -10 : Math.sin(T * 4) * 3);
@@ -1235,7 +1235,10 @@ export function startGame() {
     const list = res && res.landmarks && res.landmarks.length ? res.landmarks : null;
 
     // :thumb: / :palm: controls: what each one does depends on the screen you're on
-    const ctrl = list ? controlGesture(list) : "";
+    let ctrl = list ? controlGesture(list) : "";
+    // on the home screen a :peace: peace sign starts a run (thumbs up is for pressing buttons)
+    const homeFree = state === "START" && !intro && !omenu && !lobby.open;
+    if (!ctrl && homeFree && list && signGesture(list) === "peace") ctrl = "peace";
     handsSeen = list ? list.length : 0;
     gestureNow = ctrl;
     if (handsFreeMenus(list)) { ctrlHold = 0; return; }       // entering a room code: hand signs mean letters, not commands
@@ -1244,7 +1247,8 @@ export function startGame() {
     const useful = !lobby.open && (
       (ctrl === "palm" && ((state === "PLAYING" && !net.racing) || state === "CALIBRATE")) ||
       (ctrl === "thumbsUp" && ((state === "GAMEOVER" && !(net.connected && net.ready)) || state === "PAUSED" || calibDone ||
-        (state === "START" && (intro || (omenu ? nav.idx >= 0 && nav.idx < items.length : !(net.connected && net.ready)))))));
+        (state === "START" && (intro || (nav.idx >= 0 && nav.idx < items.length))))) ||
+      (ctrl === "peace" && homeFree && !(net.connected && net.ready)));
     if (ctrlCooldown > 0) ctrlCooldown--;
     if (useful && ctrlCooldown === 0) {
       if (ctrl !== ctrlSeen) ctrlHold = 0;
@@ -1259,11 +1263,10 @@ export function startGame() {
         }
         else if (state === "PAUSED") resumeGame();
         else if (state === "CALIBRATE") endCalibration();
+        else if (ctrl === "peace") { if (net.connected) setReady(); else startRun(); }
         else if (state === "START") {
           if (intro) introStep(1);
           else if (nav.idx >= 0 && nav.idx < items.length) activateNav(items[nav.idx]);
-          else if (net.connected) setReady();
-          else startRun();
         }
         else restartRun();
       }
@@ -1301,7 +1304,8 @@ export function startGame() {
     const p = Math.min(1, ctrlHold / holdNeed(ctrlSeen));
     const label = ctrlSeen === "palm" ? (state === "CALIBRATE" ? (calib && calib.phase === "results" ? ":palm: redo…" : ":palm: cancelling…") : ":palm: pausing…")
       : state === "PAUSED" ? ":thumb: resuming…" : state === "CALIBRATE" ? ":thumb: done…"
-      : state === "START" ? (intro ? ":thumb: next…" : nav.idx >= 0 ? ":thumb: pressing…" : net.connected ? ":thumb: ready…" : ":thumb: starting…") : net.connected ? ":thumb: rematch…" : ":thumb: restarting…";
+      : ctrlSeen === "peace" ? (net.connected ? ":peace: ready…" : ":peace: starting…")
+      : state === "START" ? (intro ? ":thumb: next…" : ":thumb: pressing…") : net.connected ? ":thumb: rematch…" : ":thumb: restarting…";
     const w = 180, x = VW / 2 - w / 2, y = VH - GROUND_H - 78;
     ctx.save();
     ctx.fillStyle = "rgba(0,0,0,0.6)";
@@ -3306,9 +3310,9 @@ export function startGame() {
       drawRichText(ctx, playerMode === 2 ? ":people:  2 PLAYERS · CO-OP" : ":person:  1 PLAYER · SOLO", cx, pillY + 22, { font: "bold 14px sans-serif", color: "#000", outline: false });
 
       if (net.connected) {
-        outlinedText(net.ready ? ":check: Ready! Waiting for your rival…" : (handsFailed ? ":globe: Rival connected: blink when you're ready" : ":globe: Rival connected: :thumb: thumbs up (or Space) when ready"), cx, 360, "bold 20px sans-serif", "#00f5d4");
+        outlinedText(net.ready ? ":check: Ready! Waiting for your rival…" : (handsFailed ? ":globe: Rival connected: blink when you're ready" : ":globe: Rival connected: :peace: peace sign (or Space) when ready"), cx, 360, "bold 20px sans-serif", "#00f5d4");
         if (net.rivalReady && !net.ready) outlinedText("Your rival is ready!", cx, 336, "bold 14px sans-serif", "#ffd166");
-      } else outlinedText(handsFailed ? "Blink or press Space to start" : visionStatus === "error" ? "Press Space to start" : ":thumb: Thumbs up to start", cx, 360, "bold 22px sans-serif");
+      } else outlinedText(handsFailed ? "Blink or press Space to start" : visionStatus === "error" ? "Press Space to start" : ":peace: Peace sign to start", cx, 360, "bold 22px sans-serif");
       if (!net.connected && !handsFailed && visionStatus !== "error") outlinedText("or press Space / click", cx, 412, "12px sans-serif", "#cde");
       if (playerMode === 2) {
         outlinedText("Left face = P1 (yellow) · Right face = P2 (blue)", cx, 386, "12px sans-serif", "#4cc9f0");
