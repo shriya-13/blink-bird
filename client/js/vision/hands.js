@@ -64,9 +64,17 @@ export function controlGesture(list) {
     if (s < 0.02) continue;
     const straight = fingers.filter(([t, p]) => d(h[t], h[0]) > d(h[p], h[0]) * 1.05).length;
     const folded = fingers.filter(([t, , k]) => d(h[t], h[0]) < d(h[k], h[0]) * 1.25).length;
-    // ✋ open palm: at least 4 straight fingers pointing up, thumb not tucked in
-    const up = fingers.filter(([t]) => h[t].y < h[0].y - 0.6 * s).length;
-    if (straight >= 4 && up >= 3 && d(h[4], h[9]) > 0.35 * s) return "palm";
+    // open palm, deliberately strict so a hand gripping a bag strap or resting on the
+    // desk doesn't pause the game: all four fingers fully extended (long, not just
+    // "straighter than the joint"), all pointing up, the hand opened wide across the
+    // knuckles (a side-on or gripping hand is narrow), and the thumb held away
+    const long = fingers.filter(([t, p], i) => d(h[t], h[0]) > s * (i === 3 ? 1.25 : 1.45) &&
+                                               d(h[t], h[0]) > d(h[p], h[0]) * 1.15).length;
+    const up = fingers.filter(([t, , k]) => h[t].y < h[0].y - 1.0 * s && h[t].y < h[k].y - 0.35 * s).length;
+    const wide = d(h[5], h[17]) > 0.55 * s;
+    const thumbAway = d(h[4], h[5]) > 0.45 * s;
+    const spread = d(h[8], h[20]) > d(h[5], h[17]) * 1.15;      // fingertips fanned out wider than the knuckles
+    if (straight >= 4 && long >= 4 && up >= 4 && wide && thumbAway && spread) return "palm";
     // 👍 thumbs up: at least 3 fingers folded, thumb sticking out and higher than every finger
     const thumbOut = d(h[4], h[0]) > d(h[2], h[0]) * 1.25;
     const fingerTop = Math.min(...[5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20].map(i => h[i].y));

@@ -236,7 +236,9 @@ export function startGame() {
       if (calib && calib.phase === "results" && calib.t > 90) endCalibration();
       return;
     }
-    if (net.connected && state === "START") { setReady(); return; }     // online: a blink on the start screen means "I'm ready"
+    if (lobby.open) return;                                   // nothing runs behind the online-race window
+    if (state === "START" && pointerOnButton) return;          // reaching for Calibrate / Online race: don't start a solo run
+    if (net.connected && state === "START") { if (handsFailed) setReady(); return; }   // online: :thumb: means "I'm ready"
     if (net.connected && state === "GAMEOVER") { if (handsFailed) restartRun(); return; }
     if (state === "START") {
       reset();
@@ -346,7 +348,7 @@ export function startGame() {
   }
 
   function triggerSmile(playerIdx = 0) {
-    if (isMonster || state !== "PLAYING") return;
+    if (isMonster || state !== "PLAYING" || lobby.open) return;
     const idx = (birds[playerIdx] && birds[playerIdx].status === "ALIVE")
       ? playerIdx
       : Math.max(0, birds.findIndex(b => b.status === "ALIVE"));
@@ -860,6 +862,7 @@ export function startGame() {
   let hands = null, handsLoading = false, handsFailed = false, handFrame = 0, heartHold = 0, heartSeen = "";
   let ctrlHold = 0, ctrlSeen = "", ctrlCooldown = 0;
   let handsSeen = 0, gestureNow = "";            // live readout under the camera box
+  const PALM_HOLD = 11;                          // ~0.75s: pausing should never happen by accident
   const CTRL_HOLD = 6;                           // ~0.4s of holding a :thumb: / :palm: before it counts
   const HEART_HOLD = 8;                          // detections in a row (~0.5s) before it counts
   async function loadHands() {
@@ -879,17 +882,18 @@ export function startGame() {
     const ctrl = list ? controlGesture(list) : "";
     handsSeen = list ? list.length : 0;
     gestureNow = ctrl;
-    const useful = (ctrl === "palm" && state === "PLAYING") ||
-                   (ctrl === "thumbsUp" && (state === "GAMEOVER" || state === "PAUSED"));
+    const useful = !lobby.open && ((ctrl === "palm" && state === "PLAYING" && !net.racing) ||
+                   (ctrl === "thumbsUp" && (state === "GAMEOVER" || state === "PAUSED" || (state === "START" && net.connected && !net.ready))));
     if (ctrlCooldown > 0) ctrlCooldown--;
     if (useful && ctrlCooldown === 0) {
       if (ctrl !== ctrlSeen) ctrlHold = 0;
       ctrlSeen = ctrl;
       ctrlHold++;
-      if (ctrlHold >= CTRL_HOLD) {
+      if (ctrlHold >= (ctrl === "palm" ? PALM_HOLD : CTRL_HOLD)) {
         ctrlHold = 0; ctrlCooldown = 20;
         if (ctrl === "palm") pauseGame();
         else if (state === "PAUSED") resumeGame();
+        else if (state === "START") setReady();
         else restartRun();
       }
     } else ctrlHold = Math.max(0, ctrlHold - 1);
@@ -923,8 +927,9 @@ export function startGame() {
   // Progress while a :thumb: / :palm: is being held
   function drawCtrlMeter() {
     if (ctrlHold <= 0) return;
-    const p = Math.min(1, ctrlHold / CTRL_HOLD);
-    const label = ctrlSeen === "palm" ? ":palm: pausing…" : state === "PAUSED" ? ":thumb: resuming…" : ":thumb: restarting…";
+    const p = Math.min(1, ctrlHold / (ctrlSeen === "palm" ? PALM_HOLD : CTRL_HOLD));
+    const label = ctrlSeen === "palm" ? ":palm: pausing…" : state === "PAUSED" ? ":thumb: resuming…"
+      : state === "START" ? ":thumb: ready…" : net.connected ? ":thumb: rematch…" : ":thumb: restarting…";
     const w = 180, x = VW / 2 - w / 2, y = VH - GROUND_H - 78;
     ctx.save();
     ctx.fillStyle = "rgba(0,0,0,0.6)";
@@ -1461,6 +1466,7 @@ export function startGame() {
   window.addEventListener("keydown", e => {
     if (e.target && e.target.tagName === "INPUT") return;          // typing a room code
     if (e.code === "Escape") { hideLobby(); if (state === "CALIBRATE") endCalibration(); return; }
+    if (lobby.open) return;                                         // keys belong to the online-race window
     if (e.code === "KeyC" && (state === "START" || state === "GAMEOVER" || (state === "CALIBRATE" && calib && calib.phase === "results"))) { state = state === "CALIBRATE" ? "START" : state; startCalibration(); return; }
     if (e.code === "KeyO" && (state === "START" || state === "GAMEOVER")) { if (net.connected) leaveRoom(); else showLobby(); return; }
     // Without a camera there are no faces to count, so 1/2 pick the mode by hand
@@ -1480,6 +1486,16 @@ export function startGame() {
     if (e.code === "KeyH") fallInLove("hand");          // no camera: H stands in for the heart gesture
   });
 
+  let pointerOnButton = false;
+  canvas.addEventListener("pointermove", e => {
+    if (state !== "START") { pointerOnButton = false; canvas.style.cursor = ""; return; }
+    const rect = canvas.getBoundingClientRect();
+    const x = (e.clientX - rect.left) * VW / rect.width, y = (e.clientY - rect.top) * VH / rect.height;
+    const B = startButtons();
+    pointerOnButton = hit(B.calib, x, y) || hit(B.online, x, y);
+    canvas.style.cursor = pointerOnButton ? "pointer" : "";
+  });
+  canvas.addEventListener("pointerleave", () => { pointerOnButton = false; });
   canvas.addEventListener("pointerdown", e => {
     const rect = canvas.getBoundingClientRect();
     const cx = (e.clientX - rect.left) * VW / rect.width;
@@ -2850,7 +2866,7 @@ export function startGame() {
       drawRichText(ctx, playerMode === 2 ? ":people:  2 PLAYERS · CO-OP" : ":person:  1 PLAYER · SOLO", cx, pillY + 22, { font: "bold 14px sans-serif", color: "#000", outline: false });
 
       if (net.connected) {
-        outlinedText(net.ready ? ":check: Ready! Waiting for your rival…" : ":globe: Rival connected: blink when you're ready", cx, 360, "bold 20px sans-serif", "#00f5d4");
+        outlinedText(net.ready ? ":check: Ready! Waiting for your rival…" : (handsFailed ? ":globe: Rival connected: blink when you're ready" : ":globe: Rival connected: :thumb: thumbs up when you're ready"), cx, 360, "bold 20px sans-serif", "#00f5d4");
         if (net.rivalReady && !net.ready) outlinedText("Your rival is ready!", cx, 336, "bold 14px sans-serif", "#ffd166");
       } else outlinedText("Blink to start", cx, 360, "bold 22px sans-serif");
       if (playerMode === 2) {

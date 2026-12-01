@@ -52,7 +52,16 @@ export const ICONS = {
   feather: c => { c.save(); c.rotate(-0.6); c.beginPath(); c.moveTo(0, -10); c.quadraticCurveTo(6, -3, 2, 7); c.lineTo(-2, 7); c.quadraticCurveTo(-6, -3, 0, -10); fillStroke(c, PAL.white); c.strokeStyle = "#9aa4b2"; c.lineWidth = 1.2; c.beginPath(); c.moveTo(0, -8); c.lineTo(0, 10); c.stroke(); c.restore(); },
   shades: c => { c.fillStyle = OUT; c.beginPath(); c.roundRect(-9.5, -4, 8.5, 6.5, [1, 1, 4, 4]); c.roundRect(1, -4, 8.5, 6.5, [1, 1, 4, 4]); c.fill(); c.lineWidth = 1.8; c.strokeStyle = OUT; c.beginPath(); c.moveTo(-1, -2.5); c.lineTo(1, -2.5); c.stroke(); c.strokeStyle = "rgba(255,255,255,0.7)"; c.lineWidth = 1.1; c.beginPath(); c.moveTo(-7.5, -2.5); c.lineTo(-5, 0.5); c.moveTo(3, -2.5); c.lineTo(5.5, 0.5); c.stroke(); },
   glasses: c => { c.lineWidth = 1.8; c.strokeStyle = "#3a3a4a"; c.fillStyle = "rgba(190,230,255,0.5)"; c.beginPath(); c.arc(-4.8, 0, 4, 0, Math.PI * 2); c.fill(); c.stroke(); c.beginPath(); c.arc(4.8, 0, 4, 0, Math.PI * 2); c.fill(); c.stroke(); c.beginPath(); c.moveTo(-0.8, -0.5); c.quadraticCurveTo(0, -1.8, 0.8, -0.5); c.stroke(); },
-  thumb: c => { hand(c); c.beginPath(); c.roundRect(-6, -1, 11, 10, 3); fillStroke(c, PAL.skin); c.beginPath(); c.roundRect(-4, -10, 4.6, 11, 2.3); fillStroke(c, PAL.skin); c.strokeStyle = "rgba(0,0,0,0.35)"; c.lineWidth = 1; c.beginPath(); c.moveTo(-6, 2.5); c.lineTo(5, 2.5); c.moveTo(-6, 5.5); c.lineTo(5, 5.5); c.stroke(); },
+  thumb: c => {                                         // fist with the thumb up, sleeve cuff on the left
+    hand(c);
+    c.beginPath(); c.roundRect(-9.5, -1, 4, 10.5, 1.2); fillStroke(c, PAL.blue, 1.4);            // cuff
+    c.beginPath(); c.roundRect(-6.5, -2.5, 8, 12, 3); fillStroke(c, PAL.skin, 1.5);              // back of the hand
+    for (let k = 0; k < 4; k++) { c.beginPath(); c.roundRect(-0.5, -2.5 + k * 3, 8.5, 3.1, 1.55); fillStroke(c, PAL.skin, 1.3); }  // curled fingers
+    c.save(); c.translate(-2.2, -4); c.rotate(0.18);
+    c.beginPath(); c.roundRect(-2.4, -6.5, 4.8, 9, 2.4); fillStroke(c, PAL.skin, 1.5);           // thumb
+    c.strokeStyle = "rgba(0,0,0,0.3)"; c.lineWidth = 0.9; c.beginPath(); c.moveTo(-1, -4.6); c.lineTo(1.2, -4.6); c.stroke();  // nail line
+    c.restore();
+  },
   palm: c => { hand(c); c.fillStyle = PAL.skin; c.strokeStyle = OUT; c.lineWidth = 1.5; [[-5, -9], [-1.7, -10.5], [1.7, -10], [5, -8]].forEach(([x, top]) => { c.beginPath(); c.roundRect(x - 1.5, top, 3, 9, 1.5); c.fill(); c.stroke(); }); c.beginPath(); c.roundRect(-6.5, -2, 13, 11, 4); c.fill(); c.stroke(); c.save(); c.translate(-6.5, 3); c.rotate(-0.8); c.beginPath(); c.roundRect(-1.5, -7, 3, 7, 1.5); c.fill(); c.stroke(); c.restore(); },
   pause: c => { c.fillStyle = PAL.white; c.strokeStyle = OUT; c.lineWidth = 1.6; c.beginPath(); c.roundRect(-7, -8, 5, 16, 1.5); c.roundRect(2, -8, 5, 16, 1.5); c.fill(); c.stroke(); },
   target: c => { [[9, PAL.red], [6.3, PAL.white], [3.6, PAL.red]].forEach(([r, f]) => { c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); fillStroke(c, f, 1.2); }); c.fillStyle = PAL.white; c.beginPath(); c.arc(0, 0, 1.2, 0, Math.PI * 2); c.fill(); },

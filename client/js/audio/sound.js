@@ -375,10 +375,13 @@ export function createSound() {
       if (s === 0 || s === 8 || (s === 10 && bar === 3)) tone("sine", 150, t, 0.13, 0.55, 45, M);          // kick
       if (s === 4 || s === 12) { noise(t, 0.12, 0.22, "bandpass", 1800, 900, 0.8, M); tone("triangle", 190, t, 0.06, 0.12, 140, M); } // snare
       if (s % 2 === 0) noise(t, 0.03, s % 4 === 2 ? 0.1 : 0.05, "highpass", 7500, null, 0.7, M);            // hats
-      if ([0, 3, 6, 8, 11, 14].includes(s)) tone("triangle", midi(root), t, stepDur * 1.6, 0.3, null, M); // bass
-      if (s % 2 === 0) tone("square", midi(chord[(s / 2) % 3] + 12), t, stepDur * 0.8, 0.035, null, M, { lp: 2600 }); // arp
+      if ([0, 3, 6, 8, 11, 14].includes(s)) {
+        tone("triangle", midi(root), t, stepDur * 1.6, 0.3, null, M);                                       // bass
+        tone("triangle", midi(root + 12), t, stepDur * 1.4, 0.12, null, M);                                 // octave up: audible on laptop speakers
+      }
+      if (s % 2 === 0) tone("square", midi(chord[(s / 2) % 3] + 12), t, stepDur * 0.8, 0.055, null, M, { lp: 2600 }); // arp
       const n = th.melody[i % 64];
-      if (n && loop % 2 === 1) tone("square", midi(n), t, stepDur * 1.7, 0.06, null, M, { lp: 3200, vib: 5, vibDepth: 4 });
+      if (n) tone("square", midi(n), t, stepDur * 1.7, loop % 2 ? 0.1 : 0.08, null, M, { lp: 3200, vib: 5, vibDepth: 4 });
     } else {
       if (s % 4 === 0 || s === 14) tone("sine", 140, t, 0.16, 0.7, 38, M);                                   // heavy kick
       if (s === 4 || s === 12) { noise(t, 0.16, 0.3, "bandpass", 1400, 600, 0.7, M); tone("sawtooth", 160, t, 0.06, 0.08, 90, M, { lp: 900 }); }
@@ -389,12 +392,12 @@ export function createSound() {
         tone("sawtooth", midi(n), t, stepDur * 1.5, 0.12, null, M, { lp: 650, detune: -7 });
       }
       const pat = [0, 1, 2, 1];
-      tone("sawtooth", midi(chord[pat[s % 4]] + 12), t, stepDur * 0.7, 0.025, null, M, { lp: 1800 });    // eerie arp
+      tone("sawtooth", midi(chord[pat[s % 4]] + 12), t, stepDur * 0.7, 0.045, null, M, { lp: 1800 });    // eerie arp
       if (s === 0) tone("sine", midi(chord[2] + 24), t, 1.2, 0.05, null, M, { a: 0.01 });                     // bell
       const n = th.melody[i % 64];
-      if (n && loop % 2 === 1) {
-        tone("square", midi(n), t, stepDur * 2.2, 0.045, null, M, { lp: 2400, detune: 9, vib: 6, vibDepth: 6 });
-        tone("sawtooth", midi(n), t, stepDur * 2.2, 0.03, null, M, { lp: 2000, detune: -9 });
+      if (n) {
+        tone("square", midi(n), t, stepDur * 2.2, 0.07, null, M, { lp: 2400, detune: 9, vib: 6, vibDepth: 6 });
+        tone("sawtooth", midi(n), t, stepDur * 2.2, 0.05, null, M, { lp: 2000, detune: -9 });
       }
     }
   }
@@ -402,7 +405,7 @@ export function createSound() {
   function tick(level, wantTheme) {
     if (!live()) return;
     if (wantTheme !== theme) { theme = wantTheme; step = 0; nextT = ac.currentTime + 0.05; }
-    musicBus.gain.setTargetAtTime(0.42 * level, ac.currentTime, 0.12);
+    musicBus.gain.setTargetAtTime(0.95 * level, ac.currentTime, 0.12);
     const shouldPlay = level > 0.001;
     if (shouldPlay && !musicOn) { musicOn = true; step = 0; nextT = ac.currentTime + 0.05; }
     if (!shouldPlay && musicOn && musicBus.gain.value < 0.005) musicOn = false;
